@@ -72,6 +72,7 @@ The retained size of an object is the size of all objects that every way reaches
 ## What is not in a snapshot
 
 - **The tool itself.** No snapshot is in a snapshot, and neither is the process that takes it. What belongs only to a snapshot, such as its arrays, has no way from a root, and is not counted.
+- **What you leave out.** `HeapSnapshot takeWithoutPointersOf: aCollection` reads these objects as if they pointed to nothing. A tool gives its own windows, so that they are never the reason why an object is alive.
 - **Memory outside the heap**: machine code of the VM, windows and surfaces of the operating system, memory that `ExternalAddress` points to. The object that has the address counts, but not what is behind it.
 - **Free space** inside the heap. The VM may keep memory after the objects are gone.
 - **Objects that only the VM keeps**, such as the handles of a plugin. We found none in a new image.

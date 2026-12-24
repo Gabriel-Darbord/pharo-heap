@@ -1,0 +1,37 @@
+# Checks
+
+The answers of this tool are hard to verify by eye. So each kind of answer is
+compared with another judge. The group `Checks` of the baseline has the code, and
+continuous integration runs these on Linux, on each version of Pharo that the
+README names.
+
+| Answer | Judge |
+| --- | --- |
+| Who holds whom | The Python library networkx computes the dominators of 300 random graphs of real objects, with up to 10,000 objects each, and of the whole image. All must be the same. |
+| Retained size | For objects chosen by chance, a process cuts every pointer that keeps the object, collects the garbage, and measures the memory that became free. It must be the retained size, to the byte. |
+| Why it is alive | 100 leaks are planted by a program: in a global, a class variable, a block, a process, an announcement, a finalizer and a cache. Each one must be found, with the planted holder on the way. Each pointer of the way is checked on the living objects. Cut there, the object must go away. |
+| `assertReleased:` | 100 actions that leak nothing must pass, ten times in a row. |
+
+## Run them
+
+Load the group `Checks` in a new image, and save it. The leaks and the actions
+are SUnit tests in the package `Heap-Checks`. The others are programs:
+
+```sh
+pip install -r checks/requirements.txt
+checks/tree.sh /path/to/pharo Pharo.image
+checks/sizes.sh /path/to/pharo Pharo.image 200 3
+```
+
+`sizes.sh` starts one process for each object, because it destroys the image in
+memory. It does not save it.
+
+## What is not run by continuous integration
+
+- `HeapImageCheck new run` saves the image, reads the file, and compares it with
+  a snapshot of the running image. A few objects differ: those of the session and
+  the processes, which Pharo stops and starts around a save.
+- `HeapKnownLeaks new runOn: Stdio stdout` does again the leaks of
+  [Two real leaks](real-leaks.md).
+- Everything on macOS and Windows. The checks were run by hand on macOS, and
+  never on Windows.

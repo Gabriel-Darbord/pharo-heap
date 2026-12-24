@@ -119,10 +119,10 @@ HeapObjectPresenter >> initializeSteps [
 	steps := self newTable.
 	steps
 		beResizable;
-		addColumn: (self columnNamed: 'From the root by' width: 200 evaluated: [ :step | step name ]);
+		addColumn: (self columnNamed: 'From the root by' width: 140 evaluated: [ :step | step name ]);
 		addColumn: (self columnNamed: 'To the object' evaluated: [ :step | step object description ]);
-		addColumn: (self columnNamed: 'Holds (bytes)' width: 110 evaluated: [ :step | step object retainedSize asStringWithCommas ]);
-		addColumn: (self columnNamed: '' width: 70 evaluated: [ :step | step cutText ]);
+		addColumn: (self columnNamed: 'Holds (bytes)' width: 90 evaluated: [ :step | step object retainedSize asStringWithCommas ]);
+		addColumn: (self columnNamed: '' width: 60 evaluated: [ :step | step cutText ]);
 		whenActivatedDo: [ :selection | selection selectedItem ifNotNil: [ :step | self goTo: step object ] ]
 ]
 

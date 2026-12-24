@@ -1,11 +1,10 @@
 "
 I know all objects of an image at one moment: their classes, their sizes and their pointers.
 
-	| heap window |
+	| heap |
 	heap := HeapSnapshot take.
 	heap largest: 20. ""the objects that hold most, with all that only they reach""
-	window := MyWindow new open.
-	(heap whyAlive: SystemAnnouncer uniqueInstance) inspect. ""the shortest way from a root""
+	heap whyAlive: SystemAnnouncer uniqueInstance. ""the shortest way from a root""
 	heap allWaysTo: SystemAnnouncer uniqueInstance. ""what else keeps it""
 
 Two of me show what an action leaves behind:
@@ -17,7 +16,7 @@ Two of me show what an action leaves behind:
 
 My answers are instances of `HeapObject`, `HeapPath` and `HeapGrowth`. They describe the moment when I was taken, and do not change afterwards.
 
-I hold no object alive. `living` is a weak array with the objects themselves, or nil when I come from a file. `texts` is a dictionary with the strings that a file had, or nil when I can ask the living objects. `hashes` has the identity hash of each object, to find the same object in two files. `dominators` and `ways` are computed when they are asked for the first time.
+I hold no object alive. `living` is a weak array with the objects themselves, or nil when I come from a file. `texts` is a dictionary with the strings that a file had, or nil when I can ask the living objects. `hashes` has the identity hash of each object, to find the same object in two files. `dominators` and `ways` are computed when they are asked for the first time, and `lock` lets one process do it while the others wait.
 "
 Class {
 	#name : 'HeapSnapshot',
@@ -30,7 +29,8 @@ Class {
 		'texts',
 		'dominators',
 		'ways',
-		'hashes'
+		'hashes',
+		'lock'
 	],
 	#category : 'Heap-Model',
 	#package : 'Heap',
@@ -168,7 +168,7 @@ HeapSnapshot >> classes: aCollection [
 HeapSnapshot >> dominators [
 	"The tree of the holders. It is made when it is asked for the first time."
 
-	^ dominators ifNil: [ dominators := graph dominators ]
+	^ lock critical: [ dominators ifNil: [ dominators := graph dominators ] ]
 ]
 
 { #category : 'ways' }
@@ -226,6 +226,13 @@ HeapSnapshot >> hashes [
 HeapSnapshot >> hashes: aWordArray [
 
 	hashes := aWordArray
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> initialize [
+
+	super initialize.
+	lock := Mutex new
 ]
 
 { #category : 'accessing' }
@@ -420,11 +427,21 @@ HeapSnapshot >> trunk [
 { #category : 'ways' }
 HeapSnapshot >> wayToNode: node [
 
-	ways ifNil: [
-			ways := HeapWayFinder on: graph.
-			ways findAll ].
-	(ways reaches: node) ifFalse: [ ^ nil ].
-	^ HeapPath snapshot: self positions: (ways wayTo: node)
+	| finder |
+	finder := self ways.
+	(finder reaches: node) ifFalse: [ ^ nil ].
+	^ HeapPath snapshot: self positions: (finder wayTo: node)
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> ways [
+	"The shortest ways to all objects. They are found when they are asked for the first time."
+
+	^ lock critical: [
+			  ways ifNil: [
+					  ways := (HeapWayFinder on: graph)
+						          findAll;
+						          yourself ] ]
 ]
 
 { #category : 'ways' }

@@ -200,6 +200,24 @@ HeapSnapshotTest >> testSnapshotsAreLeftOut [
 	self assertEmpty: (second instancesOf: HeapCapture)
 ]
 
+{ #category : 'tests - ways' }
+HeapSnapshotTest >> testTwoProcessesAskAtTheSameTime [
+	"The second one asks while the first one still looks for the ways, or for the holders."
+
+	#( #whyAlive #holder ) do: [ :question |
+			| fresh first other done |
+			fresh := HeapSnapshot take.
+			first := fresh objectFor: SystemAnnouncer.
+			other := fresh objectFor: HeapSampleNode.
+			done := Semaphore new.
+			[
+				first perform: question.
+				done signal ] forkAt: Processor activePriority - 1.
+			20 milliSeconds wait.
+			self assert: (other perform: question) isNotNil.
+			done wait ]
+]
+
 { #category : 'tests - holders' }
 HeapSnapshotTest >> testValueOfEphemeronIsHeldByItsKey [
 

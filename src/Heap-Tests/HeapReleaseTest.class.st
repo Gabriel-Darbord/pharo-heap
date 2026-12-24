@@ -1,3 +1,6 @@
+"
+I test the assertions for tests: what they accept, what they refuse, and what the message of a failure says.
+"
 Class {
 	#name : 'HeapReleaseTest',
 	#superclass : 'HeapTestCase',
@@ -27,7 +30,11 @@ HeapReleaseTest >> tearDown [
 { #category : 'tests' }
 HeapReleaseTest >> testBlockWithoutObject [
 
-	self should: [ self assertReleased: [ 3 ] ] raise: Error
+	self
+		should: [ self assertReleased: [ 3 ] ]
+		raise: Error
+		whoseDescriptionIncludes: 'must answer the object'
+		description: 'A number has no life of its own'
 ]
 
 { #category : 'tests' }

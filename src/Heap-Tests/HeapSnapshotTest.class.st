@@ -1,3 +1,6 @@
+"
+I test what a snapshot says about living objects: their sizes, their holders, and that nothing is sent to them. The objects are those of `HeapSampleResource`.
+"
 Class {
 	#name : 'HeapSnapshotTest',
 	#superclass : 'HeapTestCase',

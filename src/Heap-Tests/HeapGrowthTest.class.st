@@ -1,3 +1,6 @@
+"
+I test what a growth finds between two snapshots of this image. My examples are kept by `HeapSampleNode class>>#kept:`.
+"
 Class {
 	#name : 'HeapGrowthTest',
 	#superclass : 'HeapTestCase',

@@ -1,3 +1,6 @@
+"
+I test the ways to the objects of `HeapSampleResource`: the names on each step, the other ways, and where to cut them.
+"
 Class {
 	#name : 'HeapPathTest',
 	#superclass : 'HeapTestCase',

@@ -1,3 +1,6 @@
+"
+I test the graph, the holders and the ways on small graphs made of numbers. The holders of random graphs are compared with a slow method: an object holds what cannot be reached without it.
+"
 Class {
 	#name : 'HeapGraphTest',
 	#superclass : 'TestCase',

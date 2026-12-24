@@ -1,0 +1,348 @@
+"
+I know all objects of an image at one moment: their classes, their sizes and their pointers.
+
+	| heap window |
+	heap := HeapSnapshot take.
+	heap largest: 20. ""the objects that hold most, with all that only they reach""
+	window := MyWindow new open.
+	(heap whyAlive: SystemAnnouncer uniqueInstance) inspect. ""the shortest way from a root""
+	heap allWaysTo: SystemAnnouncer uniqueInstance. ""what else keeps it""
+
+Two of me show what an action leaves behind:
+
+	| before |
+	before := HeapSnapshot take.
+	MyWindow new open; close.
+	HeapSnapshot take growthSince: before
+
+My answers are instances of `HeapObject`, `HeapPath` and `HeapGrowth`. They describe the moment when I was taken, and do not change afterwards.
+
+I hold no object alive. `living` is a weak array with the objects themselves, or nil when I come from a file. `texts` is a dictionary with the strings that a file had, or nil when I can ask the living objects. `hashes` has the identity hash of each object, to find the same object in two files. `dominators` and `ways` are computed when they are asked for the first time.
+"
+Class {
+	#name : 'HeapSnapshot',
+	#superclass : 'Object',
+	#instVars : [
+		'graph',
+		'classes',
+		'rootNames',
+		'living',
+		'texts',
+		'dominators',
+		'ways',
+		'hashes'
+	],
+	#category : 'Heap-Model',
+	#package : 'Heap',
+	#tag : 'Model'
+}
+
+{ #category : 'instance creation' }
+HeapSnapshot class >> take [
+	"Answer a snapshot of all objects of this image. The garbage is collected first."
+
+	^ HeapCapture new snapshotFrom: thisContext sender
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> allWaysTo: anObject [
+	"Answer the ways that would keep this object alive one after the other, if the way before was cut. See HeapObject>>#allWays."
+
+	^ (self objectFor: anObject) ifNil: [ #(  ) ] ifNotNil: [ :object | object allWays ]
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> bestCutOf: positions [
+	"Answer the pointer that a program would most probably cut: the first one behind the objects that are always there. The last pointer is the answer when there is no other."
+
+	| trunk first |
+	trunk := self trunk.
+	first := 1.
+	1 to: positions size - 1 do: [ :index |
+			| target |
+			target := graph strongTargetAt: (positions at: index).
+			((trunk includes: target) or: [ self isPermanent: target ]) ifTrue: [ first := index + 1 ] ].
+	[ first < positions size and: [ (self classOf: (graph strongTargetAt: (positions at: first))) isContext ] ] whileTrue: [
+		first := first + 1 ].
+	^ positions at: first
+]
+
+{ #category : 'private' }
+HeapSnapshot >> classAt: node [
+	"Answer the description of a class, or nil when the node is none."
+
+	^ classes at: node ifAbsent: [ nil ]
+]
+
+{ #category : 'private' }
+HeapSnapshot >> classOf: node [
+
+	^ classes at: (graph targetAt: (graph firstPointerOf: node))
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> classes: aCollection [
+	"The argument may have nils between the classes."
+
+	classes := Dictionary new.
+	aCollection do: [ :each | each ifNotNil: [ classes at: each node put: each ] ]
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> dominators [
+	"The tree of the holders. It is made when it is asked for the first time."
+
+	^ dominators ifNil: [ dominators := graph dominators ]
+]
+
+{ #category : 'private' }
+HeapSnapshot >> globalsNode [
+	"Answer the node of the system dictionary, the first root."
+
+	| node |
+	node := graph targetAt: (graph firstPointerOf: graph root).
+	^ node > 0 ifTrue: [ node ]
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> graph [
+
+	^ graph
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> graph: aGraph [
+
+	graph := aGraph
+]
+
+{ #category : 'comparing moments' }
+HeapSnapshot >> growthSince: anOlderSnapshot [
+	"Answer what changed between the two, a HeapGrowth."
+
+	^ HeapGrowth from: anOlderSnapshot to: self
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> hashes [
+	"The identity hash of each object."
+
+	^ hashes
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> hashes: aWordArray [
+
+	hashes := aWordArray
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> instancesOf: aClass [
+	"Answer the objects of this class, without those of its subclasses. The argument is a class or its name."
+
+	| name found |
+	name := aClass isString
+		        ifTrue: [ aClass ]
+		        ifFalse: [ aClass name ].
+	found := OrderedCollection new.
+	self dominators reachedNodesDo: [ :node | (self classOf: node) name = name ifTrue: [ found add: (self objectAt: node) ] ].
+	^ found asArray
+]
+
+{ #category : 'testing' }
+HeapSnapshot >> isInside: node [
+	"Tell whether this object holds more than nine tenths of what its holder holds."
+
+	| holder |
+	holder := self dominators dominatorOf: node.
+	(holder = 0 or: [ holder = graph root ]) ifTrue: [ ^ false ].
+	^ (self dominators retainedSizeOf: node) * 10 > ((self dominators retainedSizeOf: holder) * 9)
+]
+
+{ #category : 'private' }
+HeapSnapshot >> isLiving [
+	"Tell whether this is a snapshot of this image, so that its objects can be looked at."
+
+	^ living isNotNil
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> isPermanent: node [
+	"Tell whether this is a class, or the binding of a global or of a class variable. Programs change what these point to, and seldom remove them. Methods point to a binding too."
+
+	^ (self classAt: node) isNotNil or: [ #( 'GlobalVariable' 'ClassVariable' ) includes: (self classOf: node) name ]
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> largest: count [
+	"Answer the objects that hold most, each with all that only it reaches. The largest one is the first. An object that is the inside of its holder is left out: it holds nearly all that its holder holds, as the array of a dictionary does."
+
+	| found |
+	found := SortedCollection sortBlock: [ :a :b | (self dominators retainedSizeOf: a) >= (self dominators retainedSizeOf: b) ].
+	self dominators reachedNodesDo: [ :node |
+			((found size < count or: [ (self dominators retainedSizeOf: node) > (self dominators retainedSizeOf: found last) ]) and: [
+				 (self isInside: node) not ]) ifTrue: [
+					found add: node.
+					found size > count ifTrue: [ found removeLast ] ] ].
+	^ found asArray collect: [ :node | self objectAt: node ]
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> living: aWeakArray [
+
+	living := aWeakArray
+]
+
+{ #category : 'private' }
+HeapSnapshot >> livingAt: node [
+	"Answer the object itself, or nil when it is dead or when it was never in this image. The answer may be any object: send it no message."
+
+	^ (living isNil or: [ node > living size ]) ifFalse: [ living at: node ]
+]
+
+{ #category : 'private' }
+HeapSnapshot >> nodeOf: anObject [
+	"Compare by identity, because the object may answer `=` in its own way."
+
+	living ifNil: [ ^ nil ].
+	anObject == nil ifTrue: [ ^ nil ].
+	1 to: living size do: [ :node | (living at: node) == anObject ifTrue: [ ^ node ] ].
+	^ nil
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> objectAt: node [
+
+	^ HeapObject snapshot: self node: node
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> objectFor: anObject [
+	"Answer what this snapshot knows about a living object, or nil when the object was not there. Only for a snapshot of this image."
+
+	^ (self nodeOf: anObject) ifNotNil: [ :node | self objectAt: node ]
+]
+
+{ #category : 'printing' }
+HeapSnapshot >> printOn: aStream [
+
+	super printOn: aStream.
+	graph ifNil: [ ^ self ].
+	aStream
+		nextPutAll: ' of ';
+		print: graph size;
+		nextPutAll: ' objects'
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> retainedSize [
+	"Answer the memory of all objects that a root leads to, in bytes."
+
+	^ self dominators retainedSizeOf: graph root
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> root [
+	"Answer an object that stands for all roots together. What it holds is what no single object holds."
+
+	^ self objectAt: graph root
+]
+
+{ #category : 'private' }
+HeapSnapshot >> rootNameAt: index [
+
+	^ rootNames at: index
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> rootNames: anArray [
+
+	rootNames := anArray
+]
+
+{ #category : 'accessing' }
+HeapSnapshot >> size [
+	"Answer the number of objects that a root leads to."
+
+	^ self dominators reachedCount
+]
+
+{ #category : 'private' }
+HeapSnapshot >> textOf: node [
+	"Answer the characters of a string, or the class and the selector of a method or of the method of a block. Answer nil for other objects, and where the snapshot does not know."
+
+	| object class |
+	texts ifNotNil: [ ^ texts at: node ifAbsent: [ nil ] ].
+	object := self livingAt: node.
+	class := HeapMirror classOf: object.
+	({
+		 ByteString.
+		 ByteSymbol.
+		 WideString.
+		 WideSymbol } identityIncludes: class) ifTrue: [ ^ object asString copy ].
+	class == CompiledMethod ifTrue: [ ^ object printString ].
+	^ class == CompiledBlock ifTrue: [ 'in ' , object method printString ]
+]
+
+{ #category : 'initialization' }
+HeapSnapshot >> texts: aDictionary [
+
+	texts := aDictionary
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> trunk [
+	"Answer the nodes that the roots point to, and the arrays that the first one points to."
+
+	| trunk |
+	trunk := Set new.
+	(graph firstPointerOf: graph root) to: (graph lastPointerOf: graph root) do: [ :position | trunk add: (graph targetAt: position) ].
+	self globalsNode ifNotNil: [ :globals |
+			(graph firstPointerOf: globals) to: (graph lastPointerOf: globals) do: [ :position |
+					| target |
+					target := graph targetAt: position.
+					(target > 0 and: [ (self classOf: target) name = 'Array' ]) ifTrue: [ trunk add: target ] ] ].
+	^ trunk
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> wayToNode: node [
+
+	ways ifNil: [
+			ways := HeapWayFinder on: graph.
+			ways findAll ].
+	(ways reaches: node) ifFalse: [ ^ nil ].
+	^ HeapPath snapshot: self positions: (ways wayTo: node)
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> waysToNode: node atMost: limit [
+	"All ways share the part from the root to the only holder of the object. Behind it, find the shortest way, cut it, and look again, until no way is left. So cutting all pointers `cut` frees the object."
+
+	| holder shared cuts found |
+	holder := self dominators dominatorOf: node.
+	holder = 0 ifTrue: [ ^ #(  ) ].
+	shared := (self wayToNode: holder) positions.
+	cuts := OrderedCollection new.
+	found := OrderedCollection new.
+	[ found size < limit ] whileTrue: [
+			| finder way |
+			finder := HeapWayFinder on: graph.
+			finder start: holder.
+			cuts do: [ :cut | finder cut: cut ].
+			finder findUntil: node.
+			(finder reaches: node) ifFalse: [ ^ found asArray ].
+			way := finder wayTo: node.
+			cuts add: (self bestCutOf: way).
+			found add: ((HeapPath snapshot: self positions: shared , way)
+					 cutPosition: cuts last;
+					 yourself) ].
+	^ found asArray
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> whyAlive: anObject [
+	"Answer the shortest way from a root to this object, a HeapPath. Answer nil when only weak pointers lead to it, or when it was not there."
+
+	^ (self objectFor: anObject) ifNotNil: [ :object | object whyAlive ]
+]

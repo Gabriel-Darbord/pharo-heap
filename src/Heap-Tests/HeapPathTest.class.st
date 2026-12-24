@@ -1,0 +1,149 @@
+Class {
+	#name : 'HeapPathTest',
+	#superclass : 'TestCase',
+	#instVars : [
+		'heap',
+		'objects'
+	],
+	#category : 'Heap-Tests-Tests',
+	#package : 'Heap-Tests',
+	#tag : 'Tests'
+}
+
+{ #category : 'accessing' }
+HeapPathTest class >> resources [
+
+	^ { HeapSampleResource }
+]
+
+{ #category : 'private' }
+HeapPathTest >> lastStepTo: anObject [
+
+	^ (heap whyAlive: anObject) steps last key
+]
+
+{ #category : 'running' }
+HeapPathTest >> setUp [
+
+	super setUp.
+	heap := HeapSampleResource current heap.
+	objects := HeapSampleResource current objects
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testAllWays [
+	"Two nodes point to the shared one, so there are two ways. Each has the pointer that has to be cut."
+
+	| ways holders |
+	ways := heap allWaysTo: (objects at: #left) first.
+	self assert: ways size equals: 2.
+	holders := ways collect: [ :way | way pointers last holder object ].
+	self assertCollection: holders hasSameElements: {
+			(objects at: #left).
+			(objects at: #right) }
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testCutWayIsNoLongerTrue [
+
+	| kept way |
+	kept := HeapSampleNode first: HeapSampleNode new second: nil.
+	way := HeapSnapshot take whyAlive: kept first.
+	self assert: way isTrueNow.
+	kept first: nil.
+	self deny: way isTrueNow
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfClassVariable [
+	"The dictionary is held by a class variable, and by the test resource."
+
+	| way |
+	way := (heap allWaysTo: objects) detect: [ :each | each goesThrough: HeapSampleNode ].
+	self assert: way steps last key equals: 'class variables at: #Kept'.
+	self assert: way cut name equals: 'value'.
+	self assert: way cut holder className equals: 'ClassVariable'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfEphemeronValue [
+
+	self
+		assert: (self lastStepTo: (objects at: #ephemeron) value)
+		equals: 'value that a WeakKeyAssociation a HeapSampleNode keeps with it'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfIndex [
+
+	self assert: (self lastStepTo: (objects at: #ordered) last) equals: 'at: 3'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfKey [
+
+	self assert: (self lastStepTo: (objects at: #chain)) equals: 'at: #chain'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfMethod [
+
+	self assert: (self lastStepTo: (objects at: #method)) equals: 'method'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfTemporaryVariableInBlock [
+
+	| pointer |
+	pointer := (heap objectFor: (objects at: #block)) pointers last.
+	self assert: pointer name equals: 'temporary variable outsideNode'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfTemporaryVariableInFrame [
+
+	| local |
+	local := HeapSampleNode new.
+	self assert: (HeapSnapshot take whyAlive: local) steps last key equals: 'temporary variable local'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testNameOfVariable [
+
+	self assert: (self lastStepTo: (objects at: #left) first) equals: 'second'.
+	self assert: (self lastStepTo: (objects at: #chain) first) equals: 'first'
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testObjectWithoutWay [
+	"Only a weak array points to the string when the garbage is collected. An object that stays without a way is a part of the tool."
+
+	| garbage |
+	garbage := heap graph size to: 1 by: -1.
+	garbage := garbage detect: [ :node | (heap graph unitsOf: node) > 0 and: [ (heap dominators reaches: node) not ] ].
+	garbage := heap objectAt: garbage.
+	self deny: garbage isReached.
+	self assert: garbage whyAlive isNil.
+	self assert: garbage holder isNil.
+	self assertEmpty: garbage allWays
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testWayEndsAtTheObject [
+
+	| way |
+	way := heap whyAlive: (objects at: #ordered) last.
+	self assert: way pointers first isFromRoot.
+	self assert: way object object identicalTo: (objects at: #ordered) last.
+	self assert: (way goesThrough: (objects at: #ordered)).
+	way pointers overlappingPairsDo: [ :one :next | self assert: one target equals: next holder ].
+	self assert: (way pointers noneSatisfy: [ :pointer | pointer isWeak ])
+]
+
+{ #category : 'tests' }
+HeapPathTest >> testWaysAreTrueNow [
+
+	| kept |
+	kept := HeapSampleNode new.
+	self assert: (HeapSnapshot take whyAlive: kept) isTrueNow
+]

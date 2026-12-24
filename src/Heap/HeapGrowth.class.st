@@ -1,0 +1,259 @@
+"
+I compare two snapshots of an image, and say what is new, what is gone and what holds more.
+
+	| before |
+	before := HeapSnapshot take.
+	MyWindow new open; close.
+	HeapSnapshot take growthSince: before
+
+An action that is done ten times shows what grows ten times, and the noise of the rest of the image goes away:
+
+	(HeapGrowth of: [ MyWindow new open; close ] times: 10) repeated
+
+- `byClass` answers how the number and the memory of the instances of each class changed.
+- `byHolder` answers which old object holds the new objects. This is where a leak shows.
+- `newObjects`, `goneObjects` and `largerObjects` answer the objects.
+
+I know an object again by its identity when both snapshots are of this image. In files, and for objects that died since, I compare the class, the size and the identity hash. The VM gives the same hash to several objects, so a few new objects can then be taken for old ones that are gone.
+
+`matches at: node` is the number that a node of the new snapshot had in the old one, or 0.
+"
+Class {
+	#name : 'HeapGrowth',
+	#superclass : 'Object',
+	#instVars : [
+		'before',
+		'after',
+		'matches',
+		'gone',
+		'times'
+	],
+	#category : 'Heap-Growth',
+	#package : 'Heap',
+	#tag : 'Growth'
+}
+
+{ #category : 'instance creation' }
+HeapGrowth class >> from: anOldSnapshot to: aSnapshot [
+
+	^ self new
+		  setBefore: anOldSnapshot after: aSnapshot;
+		  yourself
+]
+
+{ #category : 'instance creation' }
+HeapGrowth class >> of: aBlock times: anInteger [
+	"Do an action once, so that what it only sets up the first time is there. Then answer what doing it so many times more leaves behind."
+
+	| before |
+	aBlock value.
+	before := HeapSnapshot take.
+	anInteger timesRepeat: aBlock.
+	^ (self from: before to: HeapSnapshot take)
+		  times: anInteger;
+		  yourself
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> after [
+
+	^ after
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> before [
+
+	^ before
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> byClass [
+	"Answer a HeapClassGrowth for each class with more or fewer instances, or with larger or smaller ones. The one that grew most is the first."
+
+	| growths |
+	growths := Dictionary new.
+	self count: before with: -1 in: growths.
+	self count: after with: 1 in: growths.
+	^ (growths values reject: [ :growth | growth isEmpty ]) asArray sort: [ :a :b |
+		  a bytes > b bytes or: [ a bytes = b bytes and: [ a className <= b className ] ] ]
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> byHolder [
+	"Answer a HeapHolderGrowth for each old object that holds new ones, and for each class of these. Only the new objects that the old one holds directly are counted: they hold the others. The one that holds most bytes is the first."
+
+	| growths |
+	growths := Dictionary new.
+	self newNodesDo: [ :node |
+			| holder |
+			holder := self oldHolderOf: node.
+			(holder > 0 and: [ (self isStorage: node) not ]) ifTrue: [
+					| object |
+					object := after objectAt: node.
+					(growths
+						 at: holder -> object className
+						 ifAbsentPut: [ HeapHolderGrowth holder: (after objectAt: holder) className: object className ]) add: object ] ].
+	^ growths values asArray sort: [ :a :b | a bytes >= b bytes ]
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> bytes [
+	"Answer how many bytes more the new snapshot has."
+
+	^ after retainedSize - before retainedSize
+]
+
+{ #category : 'private' }
+HeapGrowth >> count: aSnapshot with: factor in: aDictionary [
+
+	aSnapshot dominators reachedNodesDo: [ :node |
+			| name |
+			name := (aSnapshot classOf: node) name.
+			(aDictionary at: name ifAbsentPut: [ HeapClassGrowth className: name ])
+				addCount: factor
+				bytes: (aSnapshot graph sizeOf: node) * factor ]
+]
+
+{ #category : 'enumerating' }
+HeapGrowth >> goneNodesDo: aBlock [
+
+	before dominators reachedNodesDo: [ :node |
+			| match |
+			match := gone at: node.
+			(match = 0 or: [ (after dominators reaches: match) not ]) ifTrue: [ aBlock value: node ] ]
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> goneObjects [
+	"Answer the objects of the old snapshot that no way leads to in the new one."
+
+	| found |
+	found := OrderedCollection new.
+	self goneNodesDo: [ :node | found add: (before objectAt: node) ].
+	^ found asArray
+]
+
+{ #category : 'initialization' }
+HeapGrowth >> initialize [
+
+	super initialize.
+	times := 1
+]
+
+{ #category : 'testing' }
+HeapGrowth >> is: node insideWith: difference [
+	"Tell whether the holder of this node grew by nearly the same number of bytes, because the node is a part of it."
+
+	| holder old |
+	holder := after dominators dominatorOf: node.
+	(holder = after graph root or: [ self isNew: holder ]) ifTrue: [ ^ false ].
+	old := matches at: holder.
+	^ difference * 10 > ((after dominators retainedSizeOf: holder) - (before dominators retainedSizeOf: old) * 9)
+]
+
+{ #category : 'testing' }
+HeapGrowth >> isNew: node [
+	"What the old snapshot had as garbage, or as a part of the tool, counts as new when a way leads to it now."
+
+	| old |
+	node = after graph root ifTrue: [ ^ false ].
+	old := matches at: node.
+	^ old = 0 or: [ (before dominators reaches: old) not ]
+]
+
+{ #category : 'testing' }
+HeapGrowth >> isStorage: node [
+	"Tell whether the node is the inner array of a collection. When a collection grows, its array is new, but the elements are what matters."
+
+	| holder class |
+	holder := after dominators dominatorOf: node.
+	holder = after graph root ifTrue: [ ^ false ].
+	(#( 'Array' 'WeakArray' ) includes: (after classOf: node) name) ifFalse: [ ^ false ].
+	class := after classOf: holder.
+	^ class hasPointers and: [ class variableNames includes: 'array' ]
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> largerObjects [
+	"Answer associations from an old object to the number of bytes that it holds more. The one that grew most is the first. As in HeapSnapshot>>#largest:, the inside of an object is left out."
+
+	| found |
+	found := OrderedCollection new.
+	after dominators reachedNodesDo: [ :node |
+			| old difference |
+			old := matches at: node.
+			old > 0 ifTrue: [
+					difference := (after dominators retainedSizeOf: node) - (before dominators retainedSizeOf: old).
+					(difference > 0 and: [ (self is: node insideWith: difference) not ]) ifTrue: [
+						found add: (after objectAt: node) -> difference ] ] ].
+	^ found asArray sort: [ :a :b | a value >= b value ]
+]
+
+{ #category : 'enumerating' }
+HeapGrowth >> newNodesDo: aBlock [
+
+	after dominators reachedNodesDo: [ :node | (self isNew: node) ifTrue: [ aBlock value: node ] ]
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> newObjects [
+	"Answer the objects that no way led to in the old snapshot, or that did not exist."
+
+	| found |
+	found := OrderedCollection new.
+	self newNodesDo: [ :node | found add: (after objectAt: node) ].
+	^ found asArray
+]
+
+{ #category : 'private' }
+HeapGrowth >> oldHolderOf: node [
+	"Answer the holder of a new node when it is old, and 0 when it is new too. The inner array of a collection stands for the collection."
+
+	| holder |
+	holder := after dominators dominatorOf: node.
+	(holder ~= after graph root and: [ self isStorage: holder ]) ifTrue: [ holder := after dominators dominatorOf: holder ].
+	^ (self isNew: holder)
+		  ifTrue: [ 0 ]
+		  ifFalse: [ holder ]
+]
+
+{ #category : 'printing' }
+HeapGrowth >> printOn: aStream [
+	"Show the holders first: they say where a leak is."
+
+	aStream
+		nextPutAll: self bytes asStringWithCommas;
+		nextPutAll: ' bytes more'.
+	self byHolder , self byClass do: [ :growth |
+			aStream
+				cr;
+				print: growth ]
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> repeated [
+	"Answer the parts of `byHolder` where the action left the same number of objects each time that it was done."
+
+	^ self byHolder select: [ :growth | growth count \\ times = 0 ]
+]
+
+{ #category : 'initialization' }
+HeapGrowth >> setBefore: anOldSnapshot after: aSnapshot [
+
+	| matcher |
+	before := anOldSnapshot.
+	after := aSnapshot.
+	matcher := HeapMatcher new.
+	matcher
+		before: before after: after;
+		match.
+	matches := matcher matches.
+	gone := matcher reverseMatches
+]
+
+{ #category : 'accessing' }
+HeapGrowth >> times: anInteger [
+	"Say how many times the action was done between the snapshots."
+
+	times := anInteger
+]

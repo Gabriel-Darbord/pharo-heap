@@ -9,22 +9,22 @@ own machine.
 
 | | New image | Large image |
 | --- | --- | --- |
-| Objects | 1.0 million | 13.0 million |
-| Pointers | 6.0 million | 74 million |
-| Memory of the objects | 74 MB | 1.1 GB |
-| **`HeapSnapshot take`**, the image stops | 1.2 s | 12 s |
-| Holders and retained sizes, once for a snapshot | 0.8 s | 9 s |
-| `largest: 5`, after that | 0.02 s | 0.3 s |
-| First `whyAlive:` | 0.1 s | 1.3 s |
-| Next `whyAlive:` | less than 1 ms | 5 ms |
-| `allWaysTo:`, for an object with one way | 0.3 s | 1.9 s |
-| `growthSince:` with `byClass` | 1.3 s | 18 s |
-| `writeTo:` | 0.9 s | 14 s |
-| Size of the file | 50 MB | 466 MB |
-| `readFrom:` this file | 0.7 s | 2.0 s |
-| `readFrom:` the image | 1.6 s | 7.5 s |
-| Memory of a snapshot | 46 MB | 558 MB |
-| Memory with the holders | 62 MB | 766 MB |
+| Objects | 0.9 million | 12.9 million |
+| Pointers | 5.3 million | 73 million |
+| Memory of the objects | 63 MB | 640 MB |
+| **`HeapSnapshot take`**, the image stops | 0.8 s | 9 s |
+| Holders and retained sizes, once for a snapshot | 0.6 s | 7 s |
+| `largest: 5`, after that | 0.01 s | 0.1 s |
+| First `whyAlive:` | 0.1 s | 1.0 s |
+| Next `whyAlive:` | less than 1 ms | 3 ms |
+| `allWaysTo:`, for an object with one way | 0.4 s | 1.4 s |
+| `growthSince:` with `byClass` | 0.9 s | 15 s |
+| `writeTo:` | 0.7 s | 9 s |
+| Size of the file | 45 MB | 461 MB |
+| `readFrom:` this file | 0.6 s | 1.8 s |
+| `readFrom:` the image | 1.4 s | 7 s |
+| Memory of a snapshot | 41 MB | 553 MB |
+| Memory with the holders | 56 MB | 760 MB |
 
 The large image is a new one with four million collections, each with a string.
 

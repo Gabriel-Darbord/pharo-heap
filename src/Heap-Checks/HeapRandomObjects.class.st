@@ -42,7 +42,7 @@ HeapRandomObjects >> makeAtMost: maximum [
 			            | targets |
 			            targets := (2 to: array size) collect: [ :index |
 					                       | target |
-					                       target := self targetFrom: (array at: 1) kind: kind.
+					                       target := self targetFrom: array first kind: kind.
 					                       array at: index put: (arrays at: target).
 					                       target ].
 			            array class isWeak

@@ -126,17 +126,14 @@ HeapSnapshot >> allWaysTo: anObject [
 
 { #category : 'ways' }
 HeapSnapshot >> bestCutOf: positions [
-	"Answer the pointer that a program would most probably cut: the first one behind the objects that are always there. The last pointer is the answer when there is no other."
+	"Answer the pointer that a program would most probably cut: one behind the objects that are always there, and with a target that nothing else keeps. If something else keeps the target, the next way differs from this one only before the target, and says nothing new."
 
-	| trunk first |
-	trunk := self trunk.
-	first := 1.
-	1 to: positions size - 1 do: [ :index |
-			| target |
-			target := graph strongTargetAt: (positions at: index).
-			((trunk includes: target) or: [ self isPermanent: target ]) ifTrue: [ first := index + 1 ] ].
-	[ first < positions size and: [ (self classOf: (graph strongTargetAt: (positions at: first))) isContext ] ] whileTrue: [
-		first := first + 1 ].
+	| first |
+	first := self firstCutOf: positions.
+	first to: positions size do: [ :index |
+			| position |
+			position := positions at: index.
+			(self dominators dominatorOf: (graph strongTargetAt: position)) = (graph ownerOfPointerAt: position) ifTrue: [ ^ position ] ].
 	^ positions at: first
 ]
 
@@ -172,6 +169,22 @@ HeapSnapshot >> dominators [
 	"The tree of the holders. It is made when it is asked for the first time."
 
 	^ dominators ifNil: [ dominators := graph dominators ]
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> firstCutOf: positions [
+	"Answer the index of the first pointer behind the objects that are always there and behind the frames. It is the last pointer when there is no other."
+
+	| trunk first |
+	trunk := self trunk.
+	first := 1.
+	1 to: positions size - 1 do: [ :index |
+			| target |
+			target := graph strongTargetAt: (positions at: index).
+			((trunk includes: target) or: [ self isPermanent: target ]) ifTrue: [ first := index + 1 ] ].
+	[ first < positions size and: [ (self classOf: (graph strongTargetAt: (positions at: first))) isContext ] ] whileTrue: [
+		first := first + 1 ].
+	^ first
 ]
 
 { #category : 'private' }

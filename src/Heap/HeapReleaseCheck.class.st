@@ -116,7 +116,7 @@ HeapReleaseCheck >> watchValueOf: aBlock [
 	"Evaluate the block. Its value must go away."
 
 	watched := WeakArray with: aBlock value.
-	(HeapMirror isImmediate: (watched at: 1)) | ((watched at: 1) == nil) ifTrue: [
+	(HeapMirror isImmediate: watched first) | (watched first == nil) ifTrue: [
 		self error: 'The block must answer the object that has to go away.' ]
 ]
 

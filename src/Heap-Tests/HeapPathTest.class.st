@@ -44,6 +44,17 @@ HeapPathTest >> testAllWays [
 ]
 
 { #category : 'tests' }
+HeapPathTest >> testAllWaysAreCutAtTheirOwnPointer [
+	"Two nodes point to the hub, and only the hub points to the object. The ways differ only before the hub, so one way is enough, and it is cut at the hub."
+
+	| ways hub |
+	hub := (objects at: #hubLeft) first.
+	ways := heap allWaysTo: hub first.
+	self assert: ways size equals: 1.
+	self assert: ways first cut holder object identicalTo: hub
+]
+
+{ #category : 'tests' }
 HeapPathTest >> testCutWayIsNoLongerTrue [
 
 	| kept way |
@@ -137,7 +148,7 @@ HeapPathTest >> testWayEndsAtTheObject [
 	self assert: way object object identicalTo: (objects at: #ordered) last.
 	self assert: (way goesThrough: (objects at: #ordered)).
 	way pointers overlappingPairsDo: [ :one :next | self assert: one target equals: next holder ].
-	self assert: (way pointers noneSatisfy: [ :pointer | pointer isWeak ])
+	way pointers do: [ :pointer | self deny: pointer isWeak ]
 ]
 
 { #category : 'tests' }

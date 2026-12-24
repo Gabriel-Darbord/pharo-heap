@@ -54,8 +54,10 @@ HeapImageCheck >> run [
 		           yourself.
 	matches := matcher matches.
 	different := (1 to: living graph size) select: [ :node | (matches at: node) > 0 and: [ (self hasSamePointers: node) not ] ].
-	self show: living graph size printString , ' objects, ' , (matches count: [ :each | each > 0 ]) printString , ' in both, '
-		, different size printString , ' with other pointers'.
+	self show: ('{1} objects, {2} in both, {3} with other pointers' format: {
+				 living graph size.
+				 (matches count: [ :each | each > 0 ]).
+				 different size }).
 	(different first: (20 min: different size)) do: [ :node | self show: (living objectAt: node) printString ]
 ]
 

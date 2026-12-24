@@ -31,15 +31,12 @@ HeapNotEnoughMemory >> availableBytes: anInteger [
 HeapNotEnoughMemory >> messageText [
 
 	^ String streamContents: [ :stream |
-			  stream
-				  << 'The snapshot needs ';
-				  << neededBytes humanReadableByteSizeString;
-				  << ' more memory'.
-			  availableBytes ifNil: [ stream << ', and the VM cannot give it.' ] ifNotNil: [
-					  stream
-						  << ', and the VM can give ';
-						  << availableBytes humanReadableByteSizeString;
-						  << ': see VirtualMachine>>#maxOldSpaceSize.' ] ]
+			  stream << 'The snapshot needs ' << neededBytes humanReadableByteSizeString << ' more memory'.
+			  availableBytes
+				  ifNil: [ stream << ', and the VM cannot give it.' ]
+				  ifNotNil: [
+				  stream << ', and the VM can give ' << availableBytes humanReadableByteSizeString
+				  << ': see VirtualMachine>>#maxOldSpaceSize.' ] ]
 ]
 
 { #category : 'accessing' }

@@ -112,7 +112,7 @@ HeapPlantedLeak >> globalName [
 { #category : 'accessing' }
 HeapPlantedLeak >> holder [
 
-	^ holder at: 1
+	^ holder first
 ]
 
 { #category : 'private' }
@@ -138,7 +138,7 @@ HeapPlantedLeak >> kind: aSymbol depth: anInteger [
 { #category : 'accessing' }
 HeapPlantedLeak >> leaked [
 
-	^ leaked at: 1
+	^ leaked first
 ]
 
 { #category : 'planting' }
@@ -176,9 +176,9 @@ HeapPlantedLeak >> undo [
 	Kept := nil.
 	Cache := nil.
 	kind = #global ifTrue: [ Smalltalk globals removeKey: self globalName ifAbsent: [ ] ].
-	kind = #process ifTrue: [ (helper at: 1) ifNotNil: [ :process | process terminate ] ].
+	kind = #process ifTrue: [ helper first ifNotNil: [ :process | process terminate ] ].
 	kind = #announcement ifTrue: [
-		(helper at: 1) ifNotNil: [ :subscription | SystemAnnouncer uniqueInstance removeSubscription: subscription ] ]
+		helper first ifNotNil: [ :subscription | SystemAnnouncer uniqueInstance removeSubscription: subscription ] ]
 ]
 
 { #category : 'planting' }

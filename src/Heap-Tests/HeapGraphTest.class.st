@@ -32,11 +32,13 @@ HeapGraphTest >> randomGraphWith: size seed: seed [
 	| random pointers |
 	random := Random seed: seed.
 	pointers := (1 to: size) collect: [ :node |
-			            ((1 to: (random nextInteger: 5) - 1) collect: [ :each |
-					             (random nextInteger: size) + ((random nextInteger: 10) = 1
-						              ifTrue: [ HeapGraph weakFlag ]
-						              ifFalse: [ 0 ]) ]) asArray ].
-	^ HeapGraph pointers: pointers asArray roots: ((1 to: 3) collect: [ :each | random nextInteger: size ]) asArray
+			            (1 to: (random nextInteger: 5) - 1)
+				            collect: [ :each |
+						            (random nextInteger: size) + ((random nextInteger: 10) = 1
+							             ifTrue: [ HeapGraph weakFlag ]
+							             ifFalse: [ 0 ]) ]
+				            as: Array ].
+	^ HeapGraph pointers: pointers asArray roots: ((1 to: 3) collect: [ :each | random nextInteger: size ] as: Array)
 ]
 
 { #category : 'tests - dominators' }
@@ -62,7 +64,7 @@ HeapGraphTest >> testDominatorsOfArticle [
 		         #( #( 2 3 4 ) #( 5 ) #( 2 5 6 ) #( 7 8 ) #( 13 ) #( 9 ) #( 10 ) #( 10 11 ) #( 6 12 ) #( 12 ) #( 10 ) #( 10 1 )
 		            #( 9 ) )
 		         roots: #( 1 )) dominators.
-	self assert: ((1 to: 13) collect: [ :node | tree dominatorOf: node ]) asArray equals: #( 14 1 1 1 1 1 4 4 1 1 8 1 5 )
+	self assert: ((1 to: 13) collect: [ :node | tree dominatorOf: node ] as: Array) equals: #( 14 1 1 1 1 1 4 4 1 1 8 1 5 )
 ]
 
 { #category : 'tests - dominators' }
@@ -137,7 +139,7 @@ HeapGraphTest >> testOwnerOfPointer [
 
 	| graph |
 	graph := HeapGraph pointers: #( #(  ) #( 1 3 ) #(  ) #(  ) #( 2 ) #(  ) ) roots: #( 5 ).
-	self assert: ((1 to: 4) collect: [ :position | graph ownerOfPointerAt: position ]) asArray equals: #( 2 2 5 7 )
+	self assert: ((1 to: 4) collect: [ :position | graph ownerOfPointerAt: position ] as: Array) equals: #( 2 2 5 7 )
 ]
 
 { #category : 'tests - pointers' }

@@ -182,10 +182,10 @@ HeapSnapshotTest >> testSnapshotKeepsNoObject [
 	holder := Array with: Object new.
 	weak := WeakArray withAll: holder.
 	second := HeapSnapshot take.
-	self assert: (second objectFor: (weak at: 1)) isAlive.
+	self assert: (second objectFor: weak first) isAlive.
 	holder at: 1 put: nil.
 	Smalltalk garbageCollect.
-	self assert: (weak at: 1) isNil.
+	self assert: weak first isNil.
 	self deny: (second instancesOf: Object) isEmpty
 ]
 

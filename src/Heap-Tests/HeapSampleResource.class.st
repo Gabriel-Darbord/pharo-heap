@@ -28,13 +28,16 @@ HeapSampleResource >> heap [
 { #category : 'running' }
 HeapSampleResource >> makeObjects [
 
-	| shared inner |
+	| shared inner hub |
 	inner := HeapSampleNode new.
 	shared := HeapSampleNode new.
+	hub := HeapSampleNode first: HeapSampleNode new second: nil.
 	objects
 		at: #chain put: (HeapSampleNode first: (HeapSampleNode first: inner second: 'abc' copy) second: nil);
 		at: #left put: (HeapSampleNode first: shared second: 3);
 		at: #right put: (HeapSampleNode first: nil second: shared);
+		at: #hubLeft put: (HeapSampleNode first: hub second: nil);
+		at: #hubRight put: (HeapSampleNode first: nil second: hub);
 		at: #ordered put: (OrderedCollection withAll: {
 						 1.
 						 2.

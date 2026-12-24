@@ -29,9 +29,9 @@ HeapPresenter class >> isAbstract [
 HeapPresenter >> addObjectsOf: aPresenter to: aCollection [
 
 	aCollection add: aPresenter.
-	aPresenter adapter ifNotNil: [ :adapter |
-			aCollection add: adapter.
-			adapter widget ifNotNil: [ :widget | aCollection addAll: widget allMorphs ] ]
+	aPresenter adapter ifNotNil: [ :shown |
+			aCollection add: shown.
+			shown widget ifNotNil: [ :widget | aCollection addAll: widget allMorphs ] ]
 ]
 
 { #category : 'initialization' }

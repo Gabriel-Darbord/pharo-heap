@@ -48,7 +48,7 @@ HeapFileReader >> checkEdges: edges sizes: sizes [
 { #category : 'testing' }
 HeapFileReader >> checkOffsets: offsets [
 
-	(offsets at: 1) = 1 ifFalse: [ self signalDamaged ].
+	offsets first = 1 ifFalse: [ self signalDamaged ].
 	2 to: offsets size do: [ :index | (offsets at: index) < (offsets at: index - 1) ifTrue: [ self signalDamaged ] ]
 ]
 
@@ -123,7 +123,7 @@ HeapFileReader >> readClass [
 { #category : 'reading' }
 HeapFileReader >> readNumber [
 
-	^ (self readNumbers: 1) at: 1
+	^ (self readNumbers: 1) first
 ]
 
 { #category : 'reading' }

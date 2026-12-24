@@ -146,7 +146,9 @@ HeapObjectPresenter >> livingObject [
 	| object |
 	model ifNil: [ ^ nil ].
 	object := model object.
-	^ object == nil ifFalse: [ { object } ]
+	^ object == nil
+		  ifTrue: [ nil ]
+		  ifFalse: [ { object } ]
 ]
 
 { #category : 'accessing' }

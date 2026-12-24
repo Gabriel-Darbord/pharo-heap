@@ -54,9 +54,13 @@ HeapSizeCheck >> measure: aNumber [
 	before := self usedMemory.
 	1 to: pointers size do: [ :index | scissors cut: (pointers at: index) ].
 	after := self usedMemory.
-	self show:
-		aNumber printString , ' ' , object className , ' cut ' , pointers size printString , ' said ' , object retainedSize printString
-		, ' freed ' , (before - after) printString , ' passed over ' , passedOver printString
+	self show: ('{1} {2} cut {3} said {4} freed {5} passed over {6}' format: {
+				 aNumber.
+				 object className.
+				 pointers size.
+				 object retainedSize.
+				 (before - after).
+				 passedOver })
 ]
 
 { #category : 'choosing' }

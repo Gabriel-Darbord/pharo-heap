@@ -76,7 +76,7 @@ HeapGraphMaker >> makeEdges [
 	"Ask for the memory of the tree too: a snapshot without it answers little."
 
 	| pointers |
-	pointers := (offsets at: offsets size) - 1.
+	pointers := offsets last - 1.
 	HeapMemory new require: (HeapGraph bytesForPointers: pointers objects: sizes size) during: [ edges := WordArray new: pointers ]
 ]
 

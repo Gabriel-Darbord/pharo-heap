@@ -35,6 +35,23 @@ HeapGraphTest >> ephemeronGraphWithSeed: seed [
 			  (random nextInteger: 30) }
 ]
 
+{ #category : 'accessing' }
+HeapGraphTest >> graphOfDictionaryWithRoots: roots [
+	"1 is a key, 2 a dictionary, 3 its array, 4 its ephemeron and 5 its owner. The first pointer of the ephemeron is its class, and here it is 0."
+
+	^ HeapGraph
+		  pointers: {
+				  { (2 + HeapGraph ephemeronFlag) }.
+				  #( 3 ).
+				  #( 4 ).
+				  {
+					  0.
+					  (1 + HeapGraph weakFlag).
+					  (2 + HeapGraph weakFlag) }.
+				  #( 2 ) }
+		  roots: roots
+]
+
 { #category : 'private' }
 HeapGraphTest >> nodesAliveIn: aGraph without: removed [
 	"As nodesReachedIn:without:, but a value is alive only when its key and the ephemeron both are."
@@ -306,6 +323,29 @@ HeapGraphTest >> testValueCountsForItsEphemeron [
 	self assert: (tree dominatorOf: 4) equals: 1.
 	self assert: ((1 to: 4) collect: [ :node | tree retainedCountOf: node ]) equals: #( 2 3 2 1 ).
 	self assert: ((1 to: 5) collect: [ :node | tree retainedSizeOf: node ]) equals: #( 32 48 32 16 64 )
+]
+
+{ #category : 'tests - ephemerons' }
+HeapGraphTest >> testValueThatHoldsItsEphemeron [
+	"The value of the ephemeron 4 is the dictionary 2. Only the owner 5 holds it, and not the key 1."
+
+	| graph |
+	graph := self graphOfDictionaryWithRoots: #( 1 5 ).
+	self assert: (graph dominators dominatorOf: 2) equals: graph root.
+	HeapInnerEphemerons new removeFrom: graph ephemerons: #( 4 ).
+	self assert: (graph targetAt: 1) equals: 0.
+	self assert: (graph dominators dominatorOf: 2) equals: 5
+]
+
+{ #category : 'tests - ephemerons' }
+HeapGraphTest >> testValueThatHoldsItsEphemeronWithOthers [
+	"Here a root points to the ephemeron too. So the ephemeron can keep the dictionary, and the pointer stays."
+
+	| graph |
+	graph := self graphOfDictionaryWithRoots: #( 1 4 5 ).
+	HeapInnerEphemerons new removeFrom: graph ephemerons: #( 4 ).
+	self assert: (graph isEphemeronAt: 1).
+	self assert: (graph targetAt: 1) equals: 2
 ]
 
 { #category : 'tests - ways' }

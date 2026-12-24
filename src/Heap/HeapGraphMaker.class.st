@@ -102,7 +102,10 @@ HeapGraphMaker >> countPointers [
 { #category : 'accessing' }
 HeapGraphMaker >> graph [
 
-	^ HeapGraph offsets: offsets edges: edges sizes: sizes
+	| graph |
+	graph := HeapGraph offsets: offsets edges: edges sizes: sizes.
+	HeapInnerEphemerons new removeFrom: graph ephemerons: ephemerons.
+	^ graph
 ]
 
 { #category : 'initialization' }

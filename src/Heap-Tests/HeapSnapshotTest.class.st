@@ -69,6 +69,23 @@ HeapSnapshotTest >> testDescriptions [
 ]
 
 { #category : 'tests - holders' }
+HeapSnapshotTest >> testDictionaryWithWeakKeysIsHeldByItsOwner [
+	"Each association knows its dictionary. That does not make a living key a holder of the dictionary."
+
+	| keys owner snapshot dictionary |
+	keys := (1 to: 1000) collect: [ :index | Object new ].
+	owner := Array with: WeakKeyDictionary new.
+	keys do: [ :key | owner first at: key put: 1 ].
+	snapshot := HeapSnapshot take.
+	dictionary := snapshot objectFor: owner first.
+	self assert: dictionary holder is: owner.
+	self assert: dictionary retainedSize > 32000.
+	self assert: (snapshot objectFor: owner) retainedSize equals: (snapshot objectFor: owner) size + dictionary retainedSize.
+	self assert: (snapshot allWaysTo: owner first) size equals: 1.
+	self assert: keys size equals: 1000
+]
+
+{ #category : 'tests - holders' }
 HeapSnapshotTest >> testHeldObjects [
 
 	| held |

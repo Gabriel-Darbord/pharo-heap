@@ -11,7 +11,11 @@ The number is the seed of the choice. **This destroys the image**: the object ma
 
 I choose again when a pointer to the object cannot be cut: an object cannot lose its class, and a root is always there. `passed over` counts these.
 
-I measure at the highest priority, so no other process makes or frees an object. What I need for the measure is made before the cut.
+I run at the highest priority, from the snapshot to the measure, so no other process makes or frees an object. What I need for the measure is made before the cut.
+
+So the process that finalizes does not run either. When the key of an ephemeron dies, the VM puts the ephemeron in a queue, and from then on the ephemeron keeps the key, until somebody has finalized it. I empty this queue myself. I do not send `mourn`, because a finalizer makes and frees other objects. I only write nil over the key and the values, as the snapshot says that they go away. The VM alone decides which keys are dead.
+
+`ownValues` has the ephemerons that keep their values when the key dies, because the key is a class that is a global. See `HeapGraphMaker`.
 "
 Class {
 	#name : 'HeapSizeCheck',
@@ -21,7 +25,8 @@ Class {
 		'heap',
 		'object',
 		'passedOver',
-		'least'
+		'least',
+		'ownValues'
 	],
 	#category : 'Heap-Checks',
 	#package : 'Heap-Checks'
@@ -43,23 +48,96 @@ HeapSizeCheck >> choose [
 		(object isReached and: [ object retainedSize >= least ]) ifTrue: [ passedOver := passedOver + 1 ] ]
 ]
 
-{ #category : 'measuring' }
-HeapSizeCheck >> measure: aNumber [
-	"No block between the two measures: it would make a context of this frame, and that is an object."
+{ #category : 'finalizing' }
+HeapSizeCheck >> ephemeronsWithOwnValues [
+	"The second slot of an ephemeron has its first value."
 
-	| pointers before after scissors |
+	| graph nodes |
+	graph := heap graph.
+	nodes := heap ephemeronNodes reject: [ :node | graph isWeakAt: (graph firstPointerOf: node) + 2 ].
+	^ HeapMirror weakCopyOf: (nodes collect: [ :node | (heap objectAt: node) object ])
+]
+
+{ #category : 'finalizing' }
+HeapSizeCheck >> finish: anEphemeron [
+	"The queue can have weak arrays too. They have lost their elements already."
+
+	| class |
+	class := HeapMirror classOf: anEphemeron.
+	class isEphemeronClass ifFalse: [ ^ self ].
+	HeapScissors slotOf: anEphemeron at: 1 put: nil.
+	(self hasOwnValues: anEphemeron) ifTrue: [ ^ self ].
+	2 to: (HeapMirror fixedSizeOf: class) do: [ :index | HeapScissors slotOf: anEphemeron at: index put: nil ]
+]
+
+{ #category : 'finalizing' }
+HeapSizeCheck >> finishEphemerons [
+	"A key can have been the only one that kept another key, so look again until the queue stays empty."
+
+	| ephemeron found |
+	[
+		Smalltalk garbageCollect.
+		found := false.
+		[ (ephemeron := FinalizationProcess primitiveFetchMourner) isNil ] whileFalse: [
+				found := true.
+				self finish: ephemeron ].
+		found ] whileTrue
+]
+
+{ #category : 'measuring' }
+HeapSizeCheck >> freeObject [
+	"Cut the object loose, and answer how many bytes became free. No block between the two measures: it would make a context of this frame, and that is an object."
+
+	| pointers scissors before after |
 	pointers := self pointersToCut.
+	ownValues := self ephemeronsWithOwnValues.
 	scissors := HeapScissors new.
+	self finishEphemerons.
 	before := self usedMemory.
 	before := self usedMemory.
 	1 to: pointers size do: [ :index | scissors cut: (pointers at: index) ].
+	self finishEphemerons.
 	after := self usedMemory.
+	^ before - after
+]
+
+{ #category : 'running' }
+HeapSizeCheck >> freedBytes [
+	"Cut the object loose, and answer how many bytes became free."
+
+	| freed |
+	heap dominators.
+	self runAlone: [ freed := self freeObject ].
+	^ freed
+]
+
+{ #category : 'finalizing' }
+HeapSizeCheck >> hasOwnValues: anEphemeron [
+
+	1 to: ownValues size do: [ :index | (ownValues at: index) == anEphemeron ifTrue: [ ^ true ] ].
+	^ false
+]
+
+{ #category : 'initialization' }
+HeapSizeCheck >> heap: aSnapshot object: aHeapObject [
+	"Measure this object, in place of one chosen by chance."
+
+	heap := aSnapshot.
+	object := aHeapObject
+]
+
+{ #category : 'measuring' }
+HeapSizeCheck >> measure: aNumber [
+
+	| cuts freed |
+	cuts := self pointersToCut size.
+	freed := self freeObject.
 	self show: ('{1} {2} cut {3} said {4} freed {5} passed over {6}' format: {
 				 aNumber.
 				 object className.
-				 pointers size.
+				 cuts.
 				 object retainedSize.
-				 (before - after).
+				 freed.
 				 passedOver })
 ]
 
@@ -79,17 +157,25 @@ HeapSizeCheck >> run: aNumber [
 
 { #category : 'running' }
 HeapSizeCheck >> run: aNumber atLeast: bytes [
-	"Choose among the objects that hold this much. Most objects of an image are small."
+	"Choose among the objects that hold this much. Most objects of an image are small. No other process runs from the snapshot to the measure, because it could give an object more to hold."
 
-	| done |
 	random := Random seed: aNumber.
 	least := bytes.
-	heap := HeapSnapshot take.
-	heap dominators.
-	self choose.
+	self runAlone: [
+			heap := HeapSnapshot take.
+			heap dominators.
+			self choose.
+			self measure: aNumber ]
+]
+
+{ #category : 'running' }
+HeapSizeCheck >> runAlone: aBlock [
+	"At the highest priority no other process runs."
+
+	| done |
 	done := Semaphore new.
 	[
-		self measure: aNumber.
+		aBlock value.
 		done signal ] forkAt: Processor highestPriority.
 	done wait
 ]

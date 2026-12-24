@@ -66,6 +66,8 @@ It is enough to cut one of them.
 
 The size at the ephemeron can be too small, and is never too large. It leaves a value out when something else than its keys points to it. It also leaves out what values of different keys share.
 
+**A dictionary with weak keys.** Each `WeakKeyAssociation` points to its `WeakKeyDictionary`, so the dictionary is a value too. But the ephemeron is inside the dictionary, and goes away with it. So a living key does not keep the dictionary. Only the owner of the dictionary does, and the size of the dictionary counts there. For a `FinalizationRegistry` the tool does not see this: its keys count as holders of the registry, so the size at the owner of the registry can be too small.
+
 **A class as the key.** A class that is a global stays in the image, so it is never the reason why a value is there. Then the ephemeron is an ordinary object: it alone keeps the value. The same is true for an ephemeron without a key, or with a small integer as its key.
 
 ### Classes and methods

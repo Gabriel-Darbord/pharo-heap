@@ -139,6 +139,26 @@ HeapGraph >> offsets [
 	^ offsets
 ]
 
+{ #category : 'algorithms' }
+HeapGraph >> onlyHolders [
+	"Answer an array that has, for each node, the one node with a strong pointer to it. It is 0 when there is none, and more than `root` when there are several. A pointer of a node to itself does not count."
+
+	| holders several |
+	several := self root + 1.
+	holders := WordArray new: sizes size.
+	1 to: self root do: [ :node |
+			(offsets at: node) to: (offsets at: node + 1) - 1 do: [ :position |
+					| target holder |
+					target := self strongTargetAt: position.
+					(target = 0 or: [ target = node ]) ifFalse: [
+							holder := holders at: target.
+							holder = node ifFalse: [
+									holders at: target put: (holder = 0
+											 ifTrue: [ node ]
+											 ifFalse: [ several ]) ] ] ] ].
+	^ holders
+]
+
 { #category : 'pointers' }
 HeapGraph >> ownerOfPointerAt: position [
 	"Answer the node that this pointer belongs to: the last one whose pointers begin at the position or before."
@@ -162,6 +182,12 @@ HeapGraph >> pointersTo: node do: aBlock [
 	| mask |
 	mask := WeakFlag - 1.
 	1 to: edges size do: [ :position | ((edges at: position) bitAnd: mask) = node ifTrue: [ aBlock value: position ] ]
+]
+
+{ #category : 'initialization' }
+HeapGraph >> removePointerAt: position [
+
+	edges at: position put: 0
 ]
 
 { #category : 'accessing' }

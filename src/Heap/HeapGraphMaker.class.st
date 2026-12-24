@@ -7,7 +7,9 @@ I write the arrays of a `HeapGraph`, in two passes over the objects. My subclass
 
 An object with the size 0 is left out.
 
-An ephemeron keeps its values as long as something else keeps its key. So in the graph the key points to the values, and the ephemeron does not. `ephemeronValues` has the values of each key until they are written. When the key of an ephemeron is no object of the graph, it is an ordinary object.
+An ephemeron keeps its values as long as something else keeps its key. In the graph only one of the two can point to the values. It is the key, because it mostly goes away first. `ephemeronValues` has the values of each key until they are written. But a class that is a global stays, so it is never the reason: then the ephemeron points to the values. `globalClasses` has the nodes of these classes. When the key of an ephemeron is no object of the graph, it is an ordinary object.
+
+`memory` sees whether the arrays fit. It is made before the work begins, because it asks the operating system.
 "
 Class {
 	#name : 'HeapGraphMaker',
@@ -20,7 +22,9 @@ Class {
 		'roots',
 		'rootNames',
 		'ephemerons',
-		'ephemeronValues'
+		'ephemeronValues',
+		'globalClasses',
+		'memory'
 	],
 	#category : 'Heap-Taking',
 	#package : 'Heap',
@@ -67,8 +71,17 @@ HeapGraphMaker >> initialize [
 	super initialize.
 	ephemerons := OrderedCollection new.
 	ephemeronValues := Dictionary new.
+	globalClasses := Set new.
 	roots := OrderedCollection new.
-	rootNames := OrderedCollection new
+	rootNames := OrderedCollection new.
+	memory := HeapMemory new
+]
+
+{ #category : 'testing' }
+HeapGraphMaker >> keepsValues: key [
+	"Tell whether this key, a node, points to the values of its ephemerons in the graph."
+
+	^ key > 0 and: [ (globalClasses includes: key) not ]
 ]
 
 { #category : 'counting' }
@@ -77,7 +90,7 @@ HeapGraphMaker >> makeEdges [
 
 	| pointers |
 	pointers := offsets last - 1.
-	HeapMemory new require: (HeapGraph bytesForPointers: pointers objects: sizes size) during: [ edges := WordArray new: pointers ]
+	memory require: (HeapGraph bytesForPointers: pointers objects: sizes size) during: [ edges := WordArray new: pointers ]
 ]
 
 { #category : 'counting' }

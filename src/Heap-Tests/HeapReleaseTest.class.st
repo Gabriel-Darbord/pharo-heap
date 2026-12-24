@@ -52,6 +52,16 @@ HeapReleaseTest >> testInstancesAreLeft [
 ]
 
 { #category : 'tests' }
+HeapReleaseTest >> testInstancesGetNoMessage [
+	"The older proxy stays, and must not be taken for a new one."
+
+	HeapSampleProxy received removeAll.
+	HeapSampleNode kept: { (HeapSampleProxy on: HeapSampleNode new) }.
+	self assert: [ HeapSampleProxy on: HeapSampleNode new ] leavesNoInstanceOf: HeapSampleProxy.
+	self assertEmpty: HeapSampleProxy received
+]
+
+{ #category : 'tests' }
 HeapReleaseTest >> testKeptByOwnVariable [
 
 	| mine text |
@@ -90,6 +100,18 @@ HeapReleaseTest >> testReleased [
 ]
 
 { #category : 'tests' }
+HeapReleaseTest >> testReleasedAfterASecond [
+	"The alarm of a blinking cursor keeps a closed window that long."
+
+	self assertReleased: [
+			HeapSampleNode kept: HeapSampleNode new.
+			[
+				1200 milliSeconds wait.
+				HeapSampleNode kept: nil ] fork.
+			HeapSampleNode kept ]
+]
+
+{ #category : 'tests' }
 HeapReleaseTest >> testReleasedByAnotherProcess [
 	"A finalizer, or a process that cleans up, may let the object go a moment later."
 
@@ -99,4 +121,17 @@ HeapReleaseTest >> testReleasedByAnotherProcess [
 				20 milliSeconds wait.
 				HeapSampleNode kept: nil ] fork.
 			HeapSampleNode kept ]
+]
+
+{ #category : 'tests' }
+HeapReleaseTest >> testSetOfObjects [
+
+	| objects set |
+	objects := (1 to: 1000) collect: [ :each | Object new ].
+	set := HeapObjectSet on: objects , { HeapSampleNode }.
+	objects do: [ :each | self assert: (set includes: each) ].
+	self assert: (set includes: HeapSampleNode).
+	self deny: (set includes: Object new).
+	self deny: (set includes: HeapSampleProxy).
+	self deny: ((HeapObjectSet on: #(  )) includes: Object new)
 ]

@@ -6,9 +6,9 @@ I tell whether objects go away, and why they do not. The assertions of `Heap-SUn
 	check watchValueOf: [ OrderedCollection new ].
 	check isReleased. ""true""
 
-I keep the objects in a weak array only. I collect the garbage several times and wait a little in between, because a finalizer or another process may need its turn before it lets an object go. As soon as all objects are gone I answer.
+I keep the objects in a weak array only. I collect the garbage several times and wait in between, see `HeapPause`, because a finalizer, another process or an alarm may need its turn before it lets an object go. As soon as all objects are gone I answer. An object that stays costs the whole `patience`.
 
-Only when an object stays do I take a snapshot. An object that no way leads to in the snapshot counts as released: it is garbage that the VM did not collect yet. `failureText` shows the ways that keep the others.
+Only then do I take a snapshot. An object that no way leads to in the snapshot counts as released: it is garbage that the VM did not collect yet. So does one that went away while I looked for the ways. `failureText` shows the ways that keep the others.
 "
 Class {
 	#name : 'HeapReleaseCheck',
@@ -75,13 +75,18 @@ HeapReleaseCheck >> isGone [
 ]
 
 { #category : 'testing' }
+HeapReleaseCheck >> isGoneNow [
+
+	Smalltalk garbageCollect.
+	^ self isGone
+]
+
+{ #category : 'testing' }
 HeapReleaseCheck >> isReleased [
 
-	1 to: self numberOfRounds do: [ :round |
-			Smalltalk garbageCollect.
-			self isGone ifTrue: [ ^ true ].
-			(Delay forMilliseconds: round * 5) wait ].
+	self waitUntilGone ifTrue: [ ^ true ].
 	self findWays.
+	self isGoneNow ifTrue: [ ways := #(  ) ].
 	^ ways isEmpty
 ]
 
@@ -95,18 +100,32 @@ HeapReleaseCheck >> numberOfLeft [
 ]
 
 { #category : 'accessing' }
-HeapReleaseCheck >> numberOfRounds [
-	"Ten rounds wait about a quarter of a second. Only an object that stays costs that."
+HeapReleaseCheck >> patience [
+	"How many milliseconds an object has to go away. The alarm of a cursor keeps a closed window for a little more than one second."
 
-	^ 10
+	^ 3000
+]
+
+{ #category : 'private' }
+HeapReleaseCheck >> waitUntilGone [
+	"Look often in the beginning, because most objects go away at once."
+
+	| end pause |
+	end := Time microsecondClockValue + (self patience * 1000).
+	pause := 5.
+	[ self isGoneNow ] whileFalse: [
+			Time microsecondClockValue > end ifTrue: [ ^ false ].
+			HeapPause new milliseconds: pause.
+			pause := pause * 2 min: 200 ].
+	^ true
 ]
 
 { #category : 'watching' }
 HeapReleaseCheck >> watchInstancesOf: aClass madeBy: aBlock [
-	"Evaluate the block. The instances of the class that were not there before must go away."
+	"Evaluate the block. The instances of the class that were not there before must go away. They get no message."
 
 	| old |
-	old := WeakIdentitySet withAll: aClass allInstances.
+	old := HeapObjectSet on: aClass allInstances.
 	aBlock value.
 	watched := WeakArray withAll: (aClass allInstances reject: [ :each | old includes: each ])
 ]

@@ -20,7 +20,7 @@ HeapSampleProxy class >> on: anObject [
 
 	| proxy |
 	proxy := self basicNew.
-	MirrorPrimitives fixedFieldOf: proxy at: 1 put: anObject.
+	self slotOf: proxy at: 1 put: anObject.
 	^ proxy
 ]
 
@@ -28,6 +28,13 @@ HeapSampleProxy class >> on: anObject [
 HeapSampleProxy class >> received [
 
 	^ received ifNil: [ received := OrderedCollection new ]
+]
+
+{ #category : 'private' }
+HeapSampleProxy class >> slotOf: anObject at: index put: value [
+	"Write the variable without a message to the object."
+
+	MirrorPrimitives fixedFieldOf: anObject at: index put: value
 ]
 
 { #category : 'comparing' }

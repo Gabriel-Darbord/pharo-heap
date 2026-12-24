@@ -41,6 +41,22 @@ HeapSnapshotTest >> setUp [
 ]
 
 { #category : 'tests - objects' }
+HeapSnapshotTest >> testClassesThatAreNotInitialized [
+
+	| classes snapshot |
+	classes := {
+		           Class basicNew.
+		           Metaclass basicNew.
+		           Trait basicNew }.
+	snapshot := HeapSnapshot take.
+	1 to: classes size do: [ :index |
+			| object |
+			object := snapshot objectFor: (classes at: index).
+			self assert: (object description beginsWith: 'the class a class without name').
+			self assert: object whyAlive isNotNil ]
+]
+
+{ #category : 'tests - objects' }
 HeapSnapshotTest >> testDescriptions [
 
 	self assert: (self at: #chain) description equals: 'a HeapSampleNode'.
@@ -80,6 +96,18 @@ HeapSnapshotTest >> testLargest [
 	sizes := largest collect: [ :each | each retainedSize ].
 	self assert: sizes equals: sizes sorted reversed.
 	largest do: [ :each | self deny: (heap isInside: each node) ]
+]
+
+{ #category : 'tests - looking changes nothing' }
+HeapSnapshotTest >> testNewClassKeepsItsIndex [
+	"The hash of a class is its index in the class table. With any other hash, its first instance would have a wrong class."
+
+	| class |
+	class := Class basicNew.
+	HeapSnapshot take.
+	1 to: 4 do: [ :slot | HeapSampleProxy slotOf: class at: slot put: (HeapMirror slotOf: HeapSampleNode at: slot) ].
+	HeapSnapshot take.
+	self assert: (HeapMirror classOf: class basicNew) identicalTo: class
 ]
 
 { #category : 'tests - looking changes nothing' }
@@ -222,12 +250,31 @@ HeapSnapshotTest >> testTwoProcessesAskAtTheSameTime [
 ]
 
 { #category : 'tests - holders' }
-HeapSnapshotTest >> testValueOfEphemeronIsHeldByItsKey [
+HeapSnapshotTest >> testValueOfClassIsHeldByTheDictionary [
+	"A class that is a global stays, so it is not the reason why the value is alive."
 
-	| value |
+	| cache snapshot way |
+	cache := WeakKeyDictionary new.
+	cache at: HeapSampleNode put: (Array new: 10000).
+	snapshot := HeapSnapshot take.
+	self assert: (snapshot objectFor: cache) retainedSize > 80000.
+	self assert: (snapshot objectFor: HeapSampleNode) retainedSize < 80000.
+	way := snapshot whyAlive: (cache at: HeapSampleNode).
+	self assert: (way goesThrough: cache).
+	self assert: way steps last key equals: 'at: the class HeapSampleNode'.
+	self assert: way isTrueNow
+]
+
+{ #category : 'tests - holders' }
+HeapSnapshotTest >> testValueOfEphemeronIsHeldByItsKey [
+	"It goes away with the ephemeron too, so its size counts for both."
+
+	| value ephemeron |
 	value := heap objectFor: (objects at: #ephemeron) value.
 	self assert: value holder is: (objects at: #key).
-	self assert: (self at: #ephemeron) retainedSize equals: (self at: #ephemeron) size
+	ephemeron := self at: #ephemeron.
+	self assert: ephemeron retainedSize equals: ephemeron size + value retainedSize.
+	self assert: ephemeron retainedCount equals: 2
 ]
 
 { #category : 'tests - holders' }
@@ -236,6 +283,24 @@ HeapSnapshotTest >> testValueOfEphemeronWithoutKey [
 	| value |
 	value := heap objectFor: (objects at: #ephemeronWithoutKey) value.
 	self assert: value holder is: (objects at: #ephemeronWithoutKey)
+]
+
+{ #category : 'tests - holders' }
+HeapSnapshotTest >> testValueOfObjectIsHeldByKeyAndDictionary [
+	"The key and the dictionary are both needed. Both have the size, and both ways are shown."
+
+	| cache key snapshot ways |
+	cache := WeakKeyDictionary new.
+	key := HeapSampleNode new.
+	cache at: key put: (Array with: (Array new: 10000)).
+	snapshot := HeapSnapshot take.
+	self assert: (snapshot objectFor: cache) retainedSize > 80000.
+	self assert: (snapshot objectFor: key) retainedSize > 80000.
+	ways := snapshot allWaysTo: (cache at: key) first.
+	self assert: (ways anySatisfy: [ :way | way goesThrough: cache ]).
+	self assert: (ways anySatisfy: [ :way | (way goesThrough: cache) not ]).
+	ways do: [ :way | self assert: way isTrueNow ].
+	self assert: (ways detect: [ :way | way goesThrough: cache ]) cut name equals: 'value'
 ]
 
 { #category : 'tests - holders' }

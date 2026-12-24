@@ -10,6 +10,55 @@ Class {
 }
 
 { #category : 'private' }
+HeapGraphTest >> ephemeronGraphWithSeed: seed [
+	"Answer a graph with the nodes 1 to 30, the ephemerons 31 to 38 and two nodes that hold them, 39 and 40. Of an ephemeron, the first pointer is the class, the second one the key, and the others are values. The key points to the values too."
+
+	| random pointers |
+	random := Random seed: seed.
+	pointers := (1 to: 30)
+		            collect: [ :node |
+		            (1 to: (random nextInteger: 4) - 1) collect: [ :each | random nextInteger: 30 ] as: OrderedCollection ]
+		            as: OrderedCollection.
+	31 to: 38 do: [ :node |
+			| key values |
+			key := random nextInteger: 30.
+			values := (1 to: (random nextInteger: 2)) collect: [ :each | random nextInteger: 30 ].
+			values do: [ :value | (pointers at: key) add: value + HeapGraph ephemeronFlag ].
+			pointers add: { 0 } , ({ key } , values collect: [ :each | each + HeapGraph weakFlag ]) ].
+	pointers
+		add: (31 to: 34) asArray;
+		add: (34 to: 38) asArray.
+	^ HeapGraph pointers: pointers asArray roots: {
+			  39.
+			  40.
+			  (random nextInteger: 30).
+			  (random nextInteger: 30) }
+]
+
+{ #category : 'private' }
+HeapGraphTest >> nodesAliveIn: aGraph without: removed [
+	"As nodesReachedIn:without:, but a value is alive only when its key and the ephemeron both are."
+
+	| alive size |
+	alive := Set with: aGraph root.
+	[
+		size := alive size.
+		alive copy do: [ :node |
+				| first key |
+				first := aGraph firstPointerOf: node.
+				key := (node between: 31 and: 38) ifTrue: [ aGraph targetAt: first + 1 ].
+				first to: (aGraph lastPointerOf: node) do: [ :position |
+						| target keeps |
+						target := aGraph targetAt: position.
+						keeps := key
+							         ifNil: [ (aGraph isEphemeronAt: position) not ]
+							         ifNotNil: [ position > (first + 1) and: [ alive includes: key ] ].
+						(keeps and: [ target ~= removed ]) ifTrue: [ alive add: target ] ] ].
+		alive size > size ] whileTrue.
+	^ alive
+]
+
+{ #category : 'private' }
 HeapGraphTest >> nodesReachedIn: aGraph without: removed [
 	"Answer the nodes that are left when one is taken away."
 
@@ -104,6 +153,46 @@ HeapGraphTest >> testDominatorsOfRandomGraphs [
 							self assert: (tree retainedCountOf: node) equals: all size - rest size ] ] ]
 ]
 
+{ #category : 'tests - dominators' }
+HeapGraphTest >> testLargestOfMany [
+	"The same nodes in the same order as when all are sorted. Nodes with the same size stay in the order of the graph."
+
+	| count random graph tree children |
+	count := 50000.
+	random := Random seed: 3.
+	graph := HeapGraph pointers: { (2 to: count) asArray } , (Array new: count - 1 withAll: #(  )) roots: #( 1 ).
+	2 to: count do: [ :node | graph sizes at: node put: (random nextInteger: 1000) ].
+	tree := graph dominators.
+	children := (2 to: count) asArray sort: [ :a :b |
+		            (graph unitsOf: a) > (graph unitsOf: b) or: [ (graph unitsOf: a) = (graph unitsOf: b) and: [ a <= b ] ] ].
+	#( 0 1 20 5000 60000 ) do: [ :limit |
+			| largest |
+			largest := HeapLargest of: limit in: tree.
+			2 to: count do: [ :node | largest add: node ].
+			self assert: largest nodes equals: (children first: (limit min: count - 1)) ]
+]
+
+{ #category : 'tests - ephemerons' }
+HeapGraphTest >> testManyEphemeronsInLongList [
+	"Each node of the list is the key of an ephemeron, and the next node is the value. The work must not grow with the square of the length."
+
+	| size pointers tree |
+	size := 20000.
+	pointers := (1 to: size) collect: [ :node |
+			            node = size
+				            ifTrue: [ #(  ) ]
+				            ifFalse: [ { (node + 1 + HeapGraph ephemeronFlag) } ] ].
+	pointers := pointers , ((1 to: size - 1) collect: [ :node |
+			             {
+				             0.
+				             (node + HeapGraph weakFlag).
+				             (node + 1 + HeapGraph weakFlag) } ]).
+	tree := HeapDominatorTree
+		        on: (HeapGraph pointers: pointers roots: { 1 } , (size + 1 to: size * 2 - 1))
+		        ephemerons: (size + 1 to: size * 2 - 1).
+	self assert: (tree retainedSizeOf: 1) equals: size * 16
+]
+
 { #category : 'tests - pointers' }
 HeapGraphTest >> testMarks [
 
@@ -174,6 +263,49 @@ HeapGraphTest >> testShortestWay [
 	finder findAll.
 	self assert: (finder wayTo: 5) equals: #( 6 2 4 5 ).
 	self deny: (finder reaches: 2)
+]
+
+{ #category : 'tests - ephemerons' }
+HeapGraphTest >> testSizesWithEphemerons [
+	"What a node holds is never more than what goes away with it, and it is more than the tree alone says for some nodes. Each node takes 16 bytes."
+
+	| more |
+	more := 0.
+	1 to: 60 do: [ :seed |
+			| graph tree plain all |
+			graph := self ephemeronGraphWithSeed: seed.
+			tree := HeapDominatorTree on: graph ephemerons: (31 to: 38).
+			plain := graph dominators.
+			all := self nodesAliveIn: graph without: 0.
+			tree reachedNodesDo: [ :node |
+					| gone |
+					gone := all size - (self nodesAliveIn: graph without: node) size.
+					self assert: (tree retainedSizeOf: node) <= (gone * 16).
+					self assert: (tree retainedCountOf: node) * 16 equals: (tree retainedSizeOf: node).
+					self assert: (tree retainedSizeOf: node) >= (plain retainedSizeOf: node).
+					(tree retainedSizeOf: node) > (plain retainedSizeOf: node) ifTrue: [ more := more + 1 ] ] ].
+	self assert: more > 60
+]
+
+{ #category : 'tests - ephemerons' }
+HeapGraphTest >> testValueCountsForItsEphemeron [
+	"The root 5 holds the key 1 and the dictionary 2. The ephemeron 3 is in the dictionary, and 4 is its value."
+
+	| graph tree |
+	graph := HeapGraph
+		         pointers: {
+				         { (4 + HeapGraph ephemeronFlag) }.
+				         #( 3 ).
+				         {
+					         0.
+					         (1 + HeapGraph weakFlag).
+					         (4 + HeapGraph weakFlag) }.
+				         #(  ) }
+		         roots: #( 1 2 ).
+	tree := HeapDominatorTree on: graph ephemerons: #( 3 ).
+	self assert: (tree dominatorOf: 4) equals: 1.
+	self assert: ((1 to: 4) collect: [ :node | tree retainedCountOf: node ]) equals: #( 2 3 2 1 ).
+	self assert: ((1 to: 5) collect: [ :node | tree retainedSizeOf: node ]) equals: #( 32 48 32 16 64 )
 ]
 
 { #category : 'tests - ways' }

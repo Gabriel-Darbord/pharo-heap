@@ -32,6 +32,13 @@ HeapPointer class >> snapshot: aSnapshot position: position [
 HeapPointer >> ephemeron [
 	"For a pointer from a key to a value, answer the ephemeron with this key and this value, or nil."
 
+	^ self ephemeronPosition ifNotNil: [ :slot | snapshot objectAt: (snapshot graph ownerOfPointerAt: slot) ]
+]
+
+{ #category : 'accessing' }
+HeapPointer >> ephemeronPosition [
+	"For a pointer from a key to a value, answer the position of the slot of the ephemeron that has this value, or nil."
+
 	| graph target |
 	graph := snapshot graph.
 	target := graph targetAt: position.
@@ -39,9 +46,7 @@ HeapPointer >> ephemeron [
 			| owner |
 			owner := graph ownerOfPointerAt: each.
 			(owner < graph root and: [ (snapshot classOf: owner) isEphemeron and: [ each = ((graph firstPointerOf: owner) + 1) ] ])
-				ifTrue: [
-					each + 1 to: (graph lastPointerOf: owner) do: [ :other |
-					(graph targetAt: other) = target ifTrue: [ ^ snapshot objectAt: owner ] ] ] ].
+				ifTrue: [ each + 1 to: (graph lastPointerOf: owner) do: [ :other | (graph targetAt: other) = target ifTrue: [ ^ other ] ] ] ].
 	^ nil
 ]
 
@@ -74,6 +79,14 @@ HeapPointer >> isFrameOfActiveProcess [
 	"The process that runs has no frame in its variable `suspendedContext`, but the snapshot shows it as if it had."
 
 	^ self holder object == Processor activeProcess and: [ self name = 'suspendedContext' ]
+]
+
+{ #category : 'testing' }
+HeapPointer >> isFromEphemeron [
+	"Tell whether the holder is an ephemeron and the target its value. Then the pointer keeps the target as long as the key is alive."
+
+	^ self isFromRoot not and: [
+		  self index > 1 and: [ (snapshot classOf: holderNode) isEphemeron and: [ (snapshot graph targetAt: position) > 0 ] ] ]
 ]
 
 { #category : 'testing' }
@@ -132,7 +145,7 @@ HeapPointer >> isValueNow: target [
 HeapPointer >> isWeak [
 	"Tell whether the pointer does not keep its target alive."
 
-	^ snapshot graph isWeakAt: position
+	^ (snapshot graph isWeakAt: position) and: [ self isFromEphemeron not ]
 ]
 
 { #category : 'accessing' }
@@ -167,7 +180,8 @@ HeapPointer >> printOn: aStream [
 		nextPutAll: self name;
 		nextPutAll: ' -> ';
 		nextPutAll: self target description.
-	self isWeak ifTrue: [ aStream nextPutAll: ' (weak)' ]
+	self isWeak ifTrue: [ aStream nextPutAll: ' (weak)' ].
+	self isFromEphemeron ifTrue: [ aStream nextPutAll: ' (while the key is alive)' ]
 ]
 
 { #category : 'initialization' }

@@ -10,9 +10,11 @@ I know the format of the VM with 64 bits, where all is in one file. The signatur
 - An object is a header of 8 bytes, and its slots. The header has the number of the class in a table (22 bits), the format of the object (5 bits, at 24), its identity hash (22 bits, at 32) and the number of its slots (8 bits, at 56). When this number is 255, the 8 bytes before the header have the right one.
 - The first five objects are nil, false, true, the free lists of the VM, and an array with the pages of the class table.
 
-An object is known by its *place*, the index in `words` where its header begins. When I have numbered the objects, I write the number of each one over the lower half of its header: so a pointer leads to the number in one step. `places` has the way back.
+An object is known by its *place*, the index in `words` where its header begins. When I have numbered the objects, I write the number of each one over the lower half of its header: so a pointer leads to the number in one step. `places` has the way back, and shows whether a pointer leads to the beginning of an object.
 
 The names of classes and variables come from the file too. I find them through the layouts of the classes, so they are right when the classes of the file differ from those of this image.
+
+In a damaged file any number can be wrong. I check those that would make me read for ever, ask for too much memory or read a wrong object. When another error comes from the numbers of the file, I signal a `HeapFileError` in its place.
 "
 Class {
 	#name : 'HeapImageReader',
@@ -30,7 +32,8 @@ Class {
 		'specialObjects',
 		'strings',
 		'headers',
-		'classTable'
+		'classTable',
+		'fileSize'
 	],
 	#category : 'Heap-Files',
 	#package : 'Heap',
@@ -90,15 +93,21 @@ HeapImageReader >> characters: place [
 		  as: String
 ]
 
+{ #category : 'memory' }
+HeapImageReader >> checkSlot: index of: place [
+
+	index > (self slotCountOf: place) ifTrue: [ self signalDamaged ]
+]
+
 { #category : 'classes' }
 HeapImageReader >> classAt: place [
-	"The variables of a class begin with superclass, methodDict, format and layout. The VM relies on the first three. The names of the variables come first: the name of the class is one of its variables, so other classes are read before this one is ready."
+	"The variables of a class begin with superclass, methodDict, format and layout. The VM relies on the first three. A class object that nobody has initialized has no format. The names of the variables come first: the name of the class is one of its variables, so other classes are read before this one is ready."
 
 	| node class format |
-	node := words at: place.
+	node := self nodeAt: place.
 	node = 0 ifTrue: [ self signalDamaged ].
 	classes at: node ifPresent: [ :known | ^ known ].
-	format := (self integerInSlot: 3 of: place) ifNil: [ self signalDamaged ].
+	format := (self integerInSlot: 3 of: place) ifNil: [ 0 ].
 	class := HeapClass new
 		         node: node;
 		         kind: ((format bitShift: -16) bitAnd: 16r1F);
@@ -114,25 +123,38 @@ HeapImageReader >> classAt: place [
 
 { #category : 'classes' }
 HeapImageReader >> classOf: node [
-	"The class table is an array of pages with 1024 classes each."
+	"The class table is an array of pages with 1024 classes each. A class that has instances has a format."
 
 	| index |
 	index := (headers at: node) bitAnd: 16r3FFFFF.
 	index > classesByIndex size ifTrue: [ classesByIndex := classesByIndex , (Array new: index) ].
 	^ (classesByIndex at: index) ifNil: [
-			  | page |
+			  | page place |
 			  page := self placeInSlot: (index bitShift: -10) + 1 of: classTable.
-			  classesByIndex at: index put: (self classAt: (self placeInSlot: (index bitAnd: 1023) + 1 of: page)) ]
+			  place := self placeInSlot: (index bitAnd: 1023) + 1 of: page.
+			  (self integerInSlot: 3 of: place) ifNil: [ self signalDamaged ].
+			  classesByIndex at: index put: (self classAt: place) ]
+]
+
+{ #category : 'counting' }
+HeapImageReader >> collectGlobalClasses [
+	"The variable `array` of the system dictionary has the bindings."
+
+	| array |
+	array := self placeInSlot: #array named: self globalsPlace.
+	array = 0 ifTrue: [ ^ self ].
+	1 to: (self slotCountOf: array) do: [ :index |
+			| node |
+			node := self nodeAt: (self placeInSlot: #value named: (self placeInSlot: index of: array)).
+			(classes includesKey: node) ifTrue: [ globalClasses add: node ] ]
 ]
 
 { #category : 'roots' }
 HeapImageReader >> collectRoots [
-	"The same ones as in HeapCapture. The array of the special objects has the binding of `Processor` as its fourth element, and the object `Smalltalk` as its ninth."
+	"The same ones as in HeapCapture. The array of the special objects has the binding of `Processor` as its fourth element."
 
 	| scheduler |
-	self
-		addRootNode: (self nodeAt: (self placeInSlot: #globals named: (self placeInSlot: 9 of: specialObjects)))
-		named: 'Smalltalk globals'.
+	self addRootNode: (self nodeAt: self globalsPlace) named: 'Smalltalk globals'.
 	scheduler := self placeInSlot: #value named: (self placeInSlot: 4 of: specialObjects).
 	self addRootNode: (self nodeAt: (self placeInSlot: #activeProcess named: scheduler)) named: 'active process'.
 	self collectRunnableProcesses: (self placeInSlot: #quiescentProcessLists named: scheduler).
@@ -144,11 +166,10 @@ HeapImageReader >> collectRunnableProcesses: lists [
 
 	lists = 0 ifTrue: [ ^ self ].
 	1 to: (self slotCountOf: lists) do: [ :priority |
-			| process |
-			process := self placeInSlot: #firstLink named: (self placeInSlot: priority of: lists).
-			[ process = 0 ] whileFalse: [
-					self addRootNode: (self nodeAt: process) named: 'runnable process'.
-					process := self placeInSlot: #nextLink named: process ] ]
+			self
+				placesFrom: (self placeInSlot: #firstLink named: (self placeInSlot: priority of: lists))
+				by: [ :process | self placeInSlot: #nextLink named: process ]
+				do: [ :process | self addRootNode: (self nodeAt: process) named: 'runnable process' ] ]
 ]
 
 { #category : 'counting' }
@@ -158,7 +179,7 @@ HeapImageReader >> countEphemeronValues [
 			| place key |
 			place := places at: node.
 			key := self nodeInSlot: 1 of: place.
-			key > 0 ifTrue: [
+			(self keepsValues: key) ifTrue: [
 				2 to: (self slotCountOf: place) do: [ :index | self addValue: (self nodeInSlot: index of: place) ofKey: key ] ] ]
 ]
 
@@ -177,6 +198,13 @@ HeapImageReader >> countPointers [
 					 ifTrue: [ 1 ]
 					 ifFalse: [ 2 ]).
 			offsets at: node + 1 put: (self pointerCountOf: place in: class) + 1 ]
+]
+
+{ #category : 'roots' }
+HeapImageReader >> globalsPlace [
+	"The array of the special objects has the object `Smalltalk` as its ninth element."
+
+	^ self placeInSlot: #globals named: (self placeInSlot: 9 of: specialObjects)
 ]
 
 { #category : 'memory' }
@@ -201,6 +229,7 @@ HeapImageReader >> integerInSlot: index of: place [
 	"Answer the small integer in this slot, or nil when there is none. Only positive ones are of interest here."
 
 	| value |
+	self checkSlot: index of: place.
 	value := self addressInSlot: index of: place.
 	^ (value bitAnd: 7) = 1 ifTrue: [ value bitShift: -3 ]
 ]
@@ -209,11 +238,10 @@ HeapImageReader >> integerInSlot: index of: place [
 HeapImageReader >> isBehaviorAt: place [
 	"Tell whether the instances of this class are classes."
 
-	| class |
-	class := place.
-	[ class = 0 ] whileFalse: [
-			(self nameOfClassAt: class) = 'Behavior' ifTrue: [ ^ true ].
-			class := self placeInSlot: 1 of: class ].
+	self
+		placesFrom: place
+		by: [ :class | self placeInSlot: 1 of: class ]
+		do: [ :class | (self nameOfClassAt: class) = 'Behavior' ifTrue: [ ^ true ] ].
 	^ false
 ]
 
@@ -232,28 +260,25 @@ HeapImageReader >> literalCountOf: place [
 
 { #category : 'classes' }
 HeapImageReader >> nameOfClassAt: place [
+	"Only the class of a class has the variable `thisClass`."
 
-	| own name |
+	| own |
 	own := self placeInSlot: #thisClass named: place.
-	own > 0 ifTrue: [ ^ (self nameOfClassAt: own) , ' class' ].
-	name := self placeInSlot: #name named: place.
-	^ name > 0
-		  ifTrue: [ self characters: name ]
-		  ifFalse: [ 'a class without name' ]
+	^ own > 0
+		  ifTrue: [ (self ownNameOfClassAt: own) , ' class' ]
+		  ifFalse: [ self ownNameOfClassAt: place ]
 ]
 
 { #category : 'texts' }
 HeapImageReader >> nameOfMethodAt: place [
-	"The last literal of a method is the binding of its class, and the one before is its selector, or an object that has the selector. The last literal of a block is the method, or the block, around it."
+	"The last literal of a method is the binding of its class, and the one before is its selector, or an object that has the selector. For a block, answer the name of the method around it."
 
-	| count last class selector |
-	count := self literalCountOf: place.
+	| method count class selector |
+	self placesFrom: place by: [ :code | self outerCodeOf: code ] do: [ :code | method := code ].
+	count := self literalCountOf: method.
 	count < 2 ifTrue: [ ^ nil ].
-	last := self placeInSlot: count + 1 of: place.
-	last = 0 ifTrue: [ ^ nil ].
-	(self classOf: (words at: last)) isCompiledCode ifTrue: [ ^ self nameOfMethodAt: last ].
-	class := self placeInSlot: #value named: last.
-	selector := self placeInSlot: count of: place.
+	class := self placeInSlot: #value named: (self placeInSlot: count + 1 of: method).
+	selector := self placeInSlot: count of: method.
 	(class = 0 or: [ selector = 0 or: [ (classes includesKey: (words at: class)) not ] ]) ifTrue: [ ^ nil ].
 	(self placeInSlot: #selector named: selector) in: [ :inside | inside > 0 ifTrue: [ selector := inside ] ].
 	^ (classes at: (words at: class)) name , '>>' , (self characters: selector) asSymbol printString
@@ -261,18 +286,20 @@ HeapImageReader >> nameOfMethodAt: place [
 
 { #category : 'memory' }
 HeapImageReader >> nodeAt: place [
+	"The place 1 is nil, and its number is 0, as the one of the tables of the VM."
 
-	^ place = 0
-		  ifTrue: [ 0 ]
-		  ifFalse: [ words at: place ]
+	| node |
+	place = 0 ifTrue: [ ^ 0 ].
+	node := words at: place.
+	(node = 0 or: [ (places at: node) = place ]) ifFalse: [ self signalDamaged ].
+	^ node
 ]
 
 { #category : 'memory' }
 HeapImageReader >> nodeInSlot: index of: place [
-	"The place 1 is nil, and its number is 0."
 
 	((words at: place + (index * 2)) bitAnd: 7) = 0 ifFalse: [ ^ 0 ].
-	^ words at: (self placeOf: (self addressInSlot: index of: place))
+	^ self nodeAt: (self placeOf: (self addressInSlot: index of: place))
 ]
 
 { #category : 'memory' }
@@ -288,7 +315,7 @@ HeapImageReader >> numberObjects [
 	| count node index |
 	count := 0.
 	self placesDo: [ :place | (self isObjectAt: place) ifTrue: [ count := count + 1 ] ].
-	HeapMemory new require: count * 20 during: [
+	memory require: count * 20 during: [
 			self prepareFor: count.
 			places := WordArray new: count.
 			headers := WordArray new: count.
@@ -308,6 +335,38 @@ HeapImageReader >> numberObjects [
 	words at: 1 put: 0
 ]
 
+{ #category : 'texts' }
+HeapImageReader >> outerCodeOf: place [
+	"The last literal of a block is the method, or the block, around it. Answer its place, or 0."
+
+	| count last |
+	count := self literalCountOf: place.
+	count < 2 ifTrue: [ ^ 0 ].
+	last := self placeInSlot: count + 1 of: place.
+	^ (last > 0 and: [ (self classOf: (self nodeAt: last)) isCompiledCode ])
+		  ifTrue: [ last ]
+		  ifFalse: [ 0 ]
+]
+
+{ #category : 'classes' }
+HeapImageReader >> outerScopeOf: scope [
+
+	^ (self slotCountOf: scope) > 0
+		  ifTrue: [ self placeInSlot: 1 of: scope ]
+		  ifFalse: [ 0 ]
+]
+
+{ #category : 'classes' }
+HeapImageReader >> ownNameOfClassAt: place [
+
+	| name text |
+	name := self placeInSlot: #name named: place.
+	text := name > 0
+		        ifTrue: [ self characters: name ]
+		        ifFalse: [ '' ].
+	^ text ifEmpty: [ 'a class without name' ]
+]
+
 { #category : 'classes' }
 HeapImageReader >> placeInSlot: aString named: place [
 	"Answer the place of the object in the variable with this name, or 0."
@@ -324,10 +383,11 @@ HeapImageReader >> placeInSlot: aString named: place [
 HeapImageReader >> placeInSlot: index of: place [
 	"Answer the place of the object that this slot points to, or 0 for nil and for an immediate object."
 
-	| address target |
+	| target |
+	self checkSlot: index of: place.
 	((words at: place + (index * 2)) bitAnd: 7) = 0 ifFalse: [ ^ 0 ].
-	address := self addressInSlot: index of: place.
-	target := self placeOf: address.
+	target := self placeOf: (self addressInSlot: index of: place).
+	self nodeAt: target.
 	^ target = 1
 		  ifTrue: [ 0 ]
 		  ifFalse: [ target ]
@@ -356,42 +416,62 @@ HeapImageReader >> placesDo: aBlock [
 			place = each end ifFalse: [ self signalDamaged ] ]
 ]
 
+{ #category : 'memory' }
+HeapImageReader >> placesFrom: start by: nextBlock do: aBlock [
+	"Evaluate the second block with each place of a chain. The first block answers the next one, or 0. In a damaged file the chain can be a circle."
+
+	| place seen |
+	place := start.
+	seen := Set new.
+	[ place = 0 ] whileFalse: [
+			(seen includes: place) ifTrue: [ self signalDamaged ].
+			seen add: place.
+			aBlock value: place.
+			place := nextBlock value: place ]
+]
+
 { #category : 'counting' }
-HeapImageReader >> pointerCountOf: place in: aHeapClass [
-	"The slots of a context behind the top of its stack have no meaning: `stackp`, the third variable, says how many are in use. The header of compiled code counts its literals, and is one more slot."
+HeapImageReader >> pointerCountIn: aHeapClass of: place slots: slots [
 
 	aHeapClass isContext ifTrue: [ ^ aHeapClass fixedSize + ((self integerInSlot: 3 of: place) ifNil: [ 0 ]) ].
-	aHeapClass hasPointers ifTrue: [ ^ self slotCountOf: place ].
+	aHeapClass hasPointers ifTrue: [ ^ slots ].
 	aHeapClass isCompiledCode ifTrue: [ ^ (self literalCountOf: place) + 1 ].
 	^ 0
 ]
 
+{ #category : 'counting' }
+HeapImageReader >> pointerCountOf: place in: aHeapClass [
+	"The slots of a context behind the top of its stack have no meaning: `stackp`, the third variable, says how many are in use. The header of compiled code counts its literals, and is one more slot."
+
+	| slots count |
+	slots := self slotCountOf: place.
+	count := self pointerCountIn: aHeapClass of: place slots: slots.
+	(count > slots or: [ aHeapClass hasPointers and: [ slots < aHeapClass fixedSize ] ]) ifTrue: [ self signalDamaged ].
+	^ count
+]
+
 { #category : 'reading' }
 HeapImageReader >> read [
-	"Answer the snapshot."
+	"Answer the snapshot. A wrong number of a damaged file can lead to any error."
 
-	self readFile.
-	self numberObjects.
-	self countPointers.
-	self countEphemeronValues.
-	self collectRoots.
-	self computeOffsets.
-	self makeEdges.
-	self writePointers.
-	^ self snapshot
+	^ [ self readSnapshot ]
+		  on: Error - HeapFileError - HeapNotEnoughMemory
+		  do: [ :error | self signalDamagedBy: error ]
 ]
 
 { #category : 'reading' }
 HeapImageReader >> readFile [
 
-	| header address size bytes |
+	| header address size bytes start |
 	header := self readWords: 32.
+	start := header at: 2.
 	bytes := self numberAt: 3 in: header.
 	address := self numberAt: 5 in: header.
 	specialObjects := self numberAt: 7 in: header.
 	size := self numberAt: 19 in: header.
-	stream position: (header at: 2).
-	HeapMemory new require: bytes during: [ words := self readWords: bytes // 4 ].
+	start + bytes > fileSize ifTrue: [ self signalDamaged ].
+	stream position: start.
+	memory require: bytes during: [ words := self readWords: bytes // 4 ].
 	[ size = 0 ] whileFalse: [
 			self addSegment: address size: size.
 			address := address + size + self bytesToNextSegment.
@@ -408,6 +488,21 @@ HeapImageReader >> readNameOfSlot: slot into: names [
 	name := self placeInSlot: 1 of: slot.
 	(name = 0 or: [ (index between: 1 and: names size) not ]) ifTrue: [ ^ self ].
 	names at: index put: (strings at: name ifAbsentPut: [ self characters: name ])
+]
+
+{ #category : 'reading' }
+HeapImageReader >> readSnapshot [
+
+	self readFile.
+	self numberObjects.
+	self countPointers.
+	self collectGlobalClasses.
+	self countEphemeronValues.
+	self collectRoots.
+	self computeOffsets.
+	self makeEdges.
+	self writePointers.
+	^ self snapshot
 ]
 
 { #category : 'reading' }
@@ -435,6 +530,13 @@ HeapImageReader >> readWords: count [
 HeapImageReader >> signalDamaged [
 
 	^ HeapFileError new signal: 'The image is damaged, or a part of it is missing.'
+]
+
+{ #category : 'reading' }
+HeapImageReader >> signalDamagedBy: anError [
+	"The text of the error can be very long, because it can show an array of the image."
+
+	^ HeapFileError new signal: 'The image is damaged, or a part of it is missing (' , anError class name , ').'
 ]
 
 { #category : 'memory' }
@@ -465,9 +567,10 @@ HeapImageReader >> snapshot [
 ]
 
 { #category : 'initialization' }
-HeapImageReader >> stream: aBinaryStream [
+HeapImageReader >> stream: aBinaryStream size: bytes [
 
-	stream := aBinaryStream
+	stream := aBinaryStream.
+	fileSize := bytes
 ]
 
 { #category : 'texts' }
@@ -484,13 +587,14 @@ HeapImageReader >> textAt: place of: aHeapClass [
 HeapImageReader >> variableNamesIn: layout size: size [
 	"The variables of a layout are `host` and `slotScope`. A scope has the scope of the superclass in its first variable, and then the slots of the class. A slot begins with `name`, `owningClass`, `definingClass` and `index`. A name that is not found stays nil, and the index of the variable is shown."
 
-	| names scope |
+	| names |
 	names := Array new: size.
 	(size = 0 or: [ layout = 0 or: [ (self slotCountOf: layout) < 2 ] ]) ifTrue: [ ^ names ].
-	scope := self placeInSlot: 2 of: layout.
-	[ scope > 0 and: [ (self slotCountOf: scope) > 0 ] ] whileTrue: [
-			2 to: (self slotCountOf: scope) do: [ :index | self readNameOfSlot: (self placeInSlot: index of: scope) into: names ].
-			scope := self placeInSlot: 1 of: scope ].
+	self
+		placesFrom: (self placeInSlot: 2 of: layout)
+		by: [ :scope | self outerScopeOf: scope ]
+		do: [ :scope |
+		2 to: (self slotCountOf: scope) do: [ :index | self readNameOfSlot: (self placeInSlot: index of: scope) into: names ] ].
 	^ names
 ]
 
@@ -502,15 +606,32 @@ HeapImageReader >> withStrings: aBoolean [
 
 { #category : 'writing' }
 HeapImageReader >> writePointersOf: node [
+	"The first slot of an ephemeron has the key. See HeapGraphMaker."
 
 	| place class count strong |
 	place := places at: node.
 	class := self classOf: node.
 	count := self pointerCountOf: place in: class.
-	strong := count.
-	class isWeak ifTrue: [ strong := class fixedSize ].
-	(class isEphemeron and: [ (self nodeInSlot: 1 of: place) > 0 ]) ifTrue: [ strong := 0 ].
 	self write: class node.
+	class isEphemeron ifTrue: [ ^ self writePointersOfEphemeron: place size: count ].
+	strong := class isWeak
+		          ifTrue: [ class fixedSize ]
+		          ifFalse: [ count ].
 	1 to: strong do: [ :index | self write: (self nodeInSlot: index of: place) ].
 	strong + 1 to: count do: [ :index | self writeWeak: (self nodeInSlot: index of: place) ]
+]
+
+{ #category : 'writing' }
+HeapImageReader >> writePointersOfEphemeron: place size: count [
+
+	| key byKey |
+	key := self nodeInSlot: 1 of: place.
+	byKey := self keepsValues: key.
+	self writeWeak: key.
+	2 to: count do: [ :index |
+			| target |
+			target := self nodeInSlot: index of: place.
+			byKey
+				ifTrue: [ self writeWeak: target ]
+				ifFalse: [ self write: target ] ]
 ]

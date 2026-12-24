@@ -135,9 +135,25 @@ HeapDominatorBuilder >> nodes [
 ]
 
 { #category : 'accessing' }
+HeapDominatorBuilder >> numberOf: node [
+
+	^ numbers at: node
+]
+
+{ #category : 'accessing' }
 HeapDominatorBuilder >> numbers [
 
 	^ numbers
+]
+
+{ #category : 'accessing' }
+HeapDominatorBuilder >> predecessorsOf: node do: aBlock [
+	"Evaluate the block with the node of each pointer that keeps this one alive."
+
+	| number |
+	number := numbers at: node.
+	(predecessorOffsets at: number) to: (predecessorOffsets at: number + 1) - 1 do: [ :position |
+	aBlock value: (nodes at: (predecessors at: position)) ]
 ]
 
 { #category : 'accessing' }

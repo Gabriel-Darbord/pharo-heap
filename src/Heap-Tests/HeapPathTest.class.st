@@ -94,6 +94,20 @@ HeapPathTest >> testNameOfIndex [
 ]
 
 { #category : 'tests' }
+HeapPathTest >> testNameOfIndexStays [
+	"The collection changes after the snapshot, and the way does not."
+
+	| kept way text |
+	kept := OrderedCollection withAll: ((1 to: 5) collect: [ :each | HeapSampleNode new ]).
+	kept removeFirst.
+	way := HeapSnapshot take whyAlive: kept third.
+	text := way printString.
+	self assert: way steps last key equals: 'at: 3'.
+	kept removeFirst: 2.
+	self assert: way printString equals: text
+]
+
+{ #category : 'tests' }
 HeapPathTest >> testNameOfKey [
 
 	self assert: (self lastStepTo: (objects at: #chain)) equals: 'at: #chain'

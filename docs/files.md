@@ -67,6 +67,8 @@ HeapSnapshot readWithStringsFrom: 'secret.image'
   can name a wrong one among objects of the same class and size. The numbers of
   `byClass` are right. A snapshot gives every object a hash. So take a snapshot
   before you save an image that you want to compare.
-- A damaged file, or a file of another kind, gives a `HeapFileError`.
+- A damaged file, or a file of another kind, gives a `HeapFileError`. This is
+  true for an `.image` too. But damage that only changes a number or a pointer
+  into another possible one cannot be seen, and the answers are then wrong there.
 
 The comments of `HeapFileWriter` and `HeapImageReader` describe the formats.

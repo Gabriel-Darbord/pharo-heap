@@ -79,6 +79,16 @@ HeapFileTest >> smallSnapshot [
 ]
 
 { #category : 'tests' }
+HeapFileTest >> testDamagedClassTable [
+	"The error of the numbers comes out as an error of the file."
+
+	| bytes |
+	bytes := Smalltalk imageFile binaryReadStreamDo: [ :stream | stream upToEnd ].
+	bytes from: 4096 to: 200000 put: 0.
+	self assert: (self read: bytes) class equals: HeapFileError
+]
+
+{ #category : 'tests' }
 HeapFileTest >> testDamagedFile [
 	"With a wrong byte the file is refused, or it gives a snapshot that answers."
 
@@ -92,6 +102,33 @@ HeapFileTest >> testDamagedFile [
 							         at: index put: value;
 							         yourself).
 					read class = HeapSnapshot ifTrue: [ self assert: (read largest: 3) printString isString ] ] ]
+]
+
+{ #category : 'tests' }
+HeapFileTest >> testDamagedImage [
+	"Write over blocks in the header, near the beginning and all over the image. The image is refused, or it gives a snapshot that answers."
+
+	| bytes random |
+	bytes := Smalltalk imageFile binaryReadStreamDo: [ :stream | stream upToEnd ].
+	random := Random seed: 7.
+	{
+		5.
+		9.
+		17.
+		25.
+		73.
+		(bytes size // 100).
+		(bytes size // 4).
+		(bytes size // 2).
+		(bytes size // 4 * 3) } doWithIndex: [ :start :index |
+			| damaged read |
+			damaged := bytes copy.
+			start to: start + 7 do: [ :place |
+					damaged at: place put: (index odd
+							 ifTrue: [ (random nextInteger: 256) - 1 ]
+							 ifFalse: [ 0 ]) ].
+			read := self read: damaged.
+			read class = HeapSnapshot ifTrue: [ self assert: (read largest: 3) printString isString ] ]
 ]
 
 { #category : 'tests' }

@@ -5,6 +5,7 @@ I describe a class of a snapshot: its name, the names of its variables and the f
 - `kind` is the format of the instances, as the VM numbers it: `Behavior>>#instSpec` lists the values.
 - `fixedSize` counts the named variables. The variables with an index come after them.
 - `isBehavior` tells whether the instances are classes, and `isContext` whether they are contexts, the frames of a stack.
+- `firstIndexSlot` is the place of the variable `firstIndex`, which an `OrderedCollection` has, or 0.
 "
 Class {
 	#name : 'HeapClass',
@@ -16,12 +17,19 @@ Class {
 		'isContext',
 		'fixedSize',
 		'kind',
-		'node'
+		'node',
+		'firstIndexSlot'
 	],
 	#category : 'Heap-Graph',
 	#package : 'Heap',
 	#tag : 'Graph'
 }
+
+{ #category : 'accessing' }
+HeapClass >> firstIndexSlot [
+
+	^ firstIndexSlot
+]
 
 { #category : 'accessing' }
 HeapClass >> fixedSize [
@@ -179,5 +187,6 @@ HeapClass >> variableNames [
 { #category : 'accessing' }
 HeapClass >> variableNames: anArray [
 
-	variableNames := anArray
+	variableNames := anArray.
+	firstIndexSlot := anArray indexOf: 'firstIndex'
 ]

@@ -1,7 +1,7 @@
 "
-I am signaled when the image has not enough memory for a snapshot. Nothing was changed, and what the snapshot had taken is free again.
+I am signaled when there is not enough memory for a snapshot. Nothing was changed, and what the snapshot had taken is free again.
 
-`neededBytes` is what the snapshot needs. `availableBytes` is what the VM can still give, or nil when the VM only said that it cannot give more.
+`neededBytes` is what the snapshot needs. `availableBytes` is what the VM and the computer can still give, or nil when the VM only said that it cannot give more. See `HeapMemory`.
 "
 Class {
 	#name : 'HeapNotEnoughMemory',
@@ -32,11 +32,9 @@ HeapNotEnoughMemory >> messageText [
 
 	^ String streamContents: [ :stream |
 			  stream << 'The snapshot needs ' << neededBytes humanReadableByteSizeString << ' more memory'.
-			  availableBytes
-				  ifNil: [ stream << ', and the VM cannot give it.' ]
-				  ifNotNil: [
-				  stream << ', and the VM can give ' << availableBytes humanReadableByteSizeString
-				  << ': see VirtualMachine>>#maxOldSpaceSize.' ] ]
+			  availableBytes ifNil: [ stream << ', and the VM cannot give it.' ] ifNotNil: [
+					  stream << ', and only ' << availableBytes humanReadableByteSizeString
+					  << ' can be had. The limit is the memory of the computer, or VirtualMachine>>#maxOldSpaceSize.' ] ]
 ]
 
 { #category : 'accessing' }

@@ -26,7 +26,11 @@ Class {
 		'strings',
 		'ownContexts',
 		'hashes',
-		'ignored'
+		'ignored',
+		'behaviorKinds',
+		'firstIndexes',
+		'unfinishedClasses',
+		'unfinishedDescriptions'
 	],
 	#category : 'Heap-Taking',
 	#package : 'Heap',
@@ -51,11 +55,12 @@ HeapCapture >> capture [
 
 	Smalltalk garbageCollect.
 	self writeStacks.
-	HeapMemory new require: self bytesForObjects during: [ objects := SystemNavigation default allObjectsOrNil ].
-	objects ifNil: [ ^ HeapMemory new signalNeeded: self bytesForObjects available: nil ].
-	HeapMemory new require: objects size * 24 during: [
+	memory require: self bytesForObjects during: [ objects := SystemNavigation default allObjectsOrNil ].
+	objects ifNil: [ ^ memory signalNeeded: self bytesForObjects available: nil ].
+	memory require: objects size * 24 during: [
 			self fillTable.
 			self countPointers.
+			self collectGlobalClasses.
 			self countEphemeronValues.
 			self collectRoots.
 			self computeOffsets ].
@@ -64,6 +69,22 @@ HeapCapture >> capture [
 	self leaveMyselfOut.
 	self leaveIgnoredOut.
 	self weakenObjects
+]
+
+{ #category : 'classes' }
+HeapCapture >> classHashOf: node [
+	"Remember a class that has no hash, because it cannot be found by it."
+
+	| hash |
+	hash := HeapMirror behaviorHashOf: (objects at: node).
+	hash = 0 ifTrue: [ unfinishedClasses add: node ].
+	^ hash
+]
+
+{ #category : 'counting' }
+HeapCapture >> collectGlobalClasses [
+
+	Smalltalk globals do: [ :value | (HeapMirror is: value from: Behavior) ifTrue: [ globalClasses add: (self nodeOf: value) ] ]
 ]
 
 { #category : 'roots' }
@@ -88,7 +109,7 @@ HeapCapture >> countEphemeronValues [
 			| ephemeron key |
 			ephemeron := objects at: node.
 			key := self nodeOf: (HeapMirror slotOf: ephemeron at: 1).
-			key > 0 ifTrue: [
+			(self keepsValues: key) ifTrue: [
 					2 to: (self slotsOf: ephemeron in: (self descriptionOf: (HeapMirror classOf: ephemeron))) do: [ :index |
 					self addValue: (self nodeOf: (HeapMirror slotOf: ephemeron at: index)) ofKey: key ] ] ]
 ]
@@ -108,6 +129,7 @@ HeapCapture >> countPointers [
 						description := self descriptionOf: class.
 						description isBehavior ifTrue: [ self descriptionOf: object ].
 						description isEphemeron ifTrue: [ ephemerons add: node ].
+						description firstIndexSlot > 0 ifTrue: [ self keepFirstIndexOf: node in: description ].
 						sizes at: node put: (description unitsWith: (self elementsOf: object in: description)).
 						offsets at: node + 1 put: (self slotsOf: object in: description) + 1 ] ]
 ]
@@ -139,12 +161,23 @@ HeapCapture >> describe: aClass [
 
 { #category : 'classes' }
 HeapCapture >> descriptionOf: aClass [
-	"The VM gives each class a hash of its own, from 1 on, so it is a good index."
+	"The VM gives each class a hash of its own, from 1 on, so it is a good index. A class object that nobody has initialized has none."
 
 	| index |
-	index := HeapMirror hashOf: aClass.
+	index := HeapMirror behaviorHashOf: aClass.
+	index = 0 ifTrue: [ ^ self descriptionOfUnfinished: aClass ].
 	index > classTable size ifTrue: [ classTable := classTable , (Array new: index) ].
 	^ (classTable at: index) ifNil: [ classTable at: index put: (self describe: aClass) ]
+]
+
+{ #category : 'classes' }
+HeapCapture >> descriptionOfUnfinished: aClass [
+
+	| node |
+	node := self nodeOf: aClass.
+	^ (unfinishedDescriptions includesKey: node)
+		  ifTrue: [ unfinishedDescriptions at: node ]
+		  ifFalse: [ unfinishedDescriptions at: node put: (self describe: aClass) ]
 ]
 
 { #category : 'counting' }
@@ -168,12 +201,25 @@ HeapCapture >> fillTable [
 	links := WordArray new: objects size.
 	hashes := WordArray new: objects size.
 	1 to: objects size do: [ :node |
-			| hash bucket |
-			hash := HeapMirror hashOf: (objects at: node).
+			| object hash bucket |
+			object := objects at: node.
+			hash := (self hasClassesAsInstances: (HeapMirror classOf: object))
+				        ifTrue: [ self classHashOf: node ]
+				        ifFalse: [ HeapMirror hashOf: object ].
 			hashes at: node put: hash.
 			bucket := (hash bitAnd: mask) + 1.
 			links at: node put: (heads at: bucket).
 			heads at: bucket put: node ]
+]
+
+{ #category : 'classes' }
+HeapCapture >> hasClassesAsInstances: aClass [
+	"The class of an object that lives has its hash."
+
+	| index |
+	index := HeapMirror hashOf: aClass.
+	index > behaviorKinds size ifTrue: [ behaviorKinds := behaviorKinds , (Array new: index) ].
+	^ (behaviorKinds at: index) ifNil: [ behaviorKinds at: index put: (HeapMirror is: aClass below: Behavior) ]
 ]
 
 { #category : 'counting' }
@@ -194,10 +240,24 @@ HeapCapture >> initialize [
 
 	super initialize.
 	classTable := Array new: 32768.
+	behaviorKinds := Array new: 32768.
+	unfinishedClasses := OrderedCollection new.
+	unfinishedDescriptions := Dictionary new.
+	firstIndexes := Dictionary new.
 	strings := Dictionary new.
 	ignored := #(  ).
 	literalMethod := HeapMirror >> #literalAt:.
 	literalArguments := Array new: 1
+]
+
+{ #category : 'counting' }
+HeapCapture >> keepFirstIndexOf: node in: aHeapClass [
+	"An integer is no object of the graph, and the collection can change after the snapshot. Most collections begin at 1."
+
+	| index |
+	index := HeapMirror slotOf: (objects at: node) at: aHeapClass firstIndexSlot.
+	index == 1 ifTrue: [ ^ self ].
+	firstIndexes at: node put: ((HeapMirror classOf: index) == SmallInteger ifTrue: [ index ])
 ]
 
 { #category : 'capturing' }
@@ -264,6 +324,7 @@ HeapCapture >> nodeOf: anObject [
 	class == SmallInteger ifTrue: [ ^ 0 ].
 	class == Character ifTrue: [ ^ 0 ].
 	class == SmallFloat64 ifTrue: [ ^ 0 ].
+	unfinishedClasses isEmpty ifFalse: [ unfinishedClasses do: [ :each | (objects at: each) == anObject ifTrue: [ ^ each ] ] ].
 	node := heads at: ((HeapMirror hashOf: anObject) bitAnd: heads size - 1) + 1.
 	[ node = 0 or: [ (objects at: node) == anObject ] ] whileFalse: [ node := links at: node ].
 	^ node
@@ -295,10 +356,10 @@ HeapCapture >> snapshotFrom: aContext [
 	error ifNotNil: [ error signal ].
 	^ HeapSnapshot new
 		  graph: self graph;
-		  classes: classTable;
+		  classes: classTable , unfinishedDescriptions values;
 		  rootNames: rootNames asArray;
 		  hashes: hashes;
-		  living: objects;
+		  living: objects firstIndexes: firstIndexes;
 		  yourself
 ]
 
@@ -321,7 +382,7 @@ HeapCapture >> weakenObjects [
 	"Keep what is needed to find an object again, and nothing that keeps it alive."
 
 	| weak |
-	HeapMemory new require: objects size * 8 during: [ weak := WeakArray new: objects size ].
+	memory require: objects size * 8 during: [ weak := WeakArray new: objects size ].
 	weak
 		replaceFrom: 1
 		to: objects size
@@ -351,14 +412,16 @@ HeapCapture >> writePointersOf: node [
 
 { #category : 'writing' }
 HeapCapture >> writePointersOfEphemeron: anObject in: aHeapClass [
-	"See countEphemeronValues."
+	"The first slot has the key. See HeapGraphMaker."
 
-	| hasKey |
-	hasKey := (self nodeOf: (HeapMirror slotOf: anObject at: 1)) > 0.
-	1 to: (self slotsOf: anObject in: aHeapClass) do: [ :index |
+	| key byKey |
+	key := self nodeOf: (HeapMirror slotOf: anObject at: 1).
+	byKey := self keepsValues: key.
+	self writeWeak: key.
+	2 to: (self slotsOf: anObject in: aHeapClass) do: [ :index |
 			| target |
 			target := self nodeOf: (HeapMirror slotOf: anObject at: index).
-			hasKey
+			byKey
 				ifTrue: [ self writeWeak: target ]
 				ifFalse: [ self write: target ] ]
 ]

@@ -14,9 +14,9 @@ Two of me show what an action leaves behind:
 	MyWindow new open; close.
 	HeapSnapshot take growthSince: before
 
-My answers are instances of `HeapObject`, `HeapPath` and `HeapGrowth`. They describe the moment when I was taken, and do not change afterwards.
+My answers are instances of `HeapObject`, `HeapPath` and `HeapGrowth`. The objects, their sizes, their holders and the ways to them are those of the moment when I was taken, and do not change afterwards. The texts can change: what a string says, a number that is a key, and the name of a temporary variable are read from the living objects when an answer is printed.
 
-I hold no object alive. `living` is a weak array with the objects themselves, or nil when I come from a file. `texts` is a dictionary with the strings that a file had, or nil when I can ask the living objects. `hashes` has the identity hash of each object, to find the same object in two files. `dominators` and `ways` are computed when they are asked for the first time, and `lock` lets one process do it while the others wait.
+I hold no object alive. `living` is a weak array with the objects themselves, or nil when I come from a file. `texts` is a dictionary with the strings that a file had, or nil when I can ask the living objects. `firstIndexes` says where the elements of a collection began in its inner array, by its node, when it was not at 1. `hashes` has the identity hash of each object, to find the same object in two files. `dominators` and `ways` are computed when they are asked for the first time, and `lock` lets one process do it while the others wait.
 "
 Class {
 	#name : 'HeapSnapshot',
@@ -30,7 +30,8 @@ Class {
 		'dominators',
 		'ways',
 		'hashes',
-		'lock'
+		'lock',
+		'firstIndexes'
 	],
 	#category : 'Heap-Model',
 	#package : 'Heap',
@@ -57,7 +58,7 @@ HeapSnapshot class >> readFrom: aFile withStrings: aBoolean [
 			  start = HeapImageReader signature
 				  ifTrue: [
 						  HeapImageReader new
-							  stream: stream;
+							  stream: stream size: file size;
 							  withStrings: aBoolean;
 							  read ]
 				  ifFalse: [
@@ -107,6 +108,19 @@ HeapSnapshot >> addCodeTextNodesTo: aSet [
 			(names includes: class name) ifTrue: [
 				aSet add: (graph targetAt: (graph firstPointerOf: node) + (class variableNames indexOf: 'name')) ] ].
 	aSet remove: 0 ifAbsent: [ ]
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> addEphemeronWaysFor: positions to: found seen: seen atMost: limit [
+	"When the way goes from a key to a value, the ephemeron is needed too. Show the way through it: a program often cuts it there, and not at the key."
+
+	positions doWithIndex: [ :position :index |
+			((graph isEphemeronAt: position) and: [ found size < limit and: [ (seen includes: position) not ] ]) ifTrue: [
+					seen add: position.
+					(self ephemeronWayFor: position) ifNotNil: [ :way |
+							found add: ((HeapPath snapshot: self positions: way , (positions allButFirst: index))
+									 cutPosition: way last;
+									 yourself) ] ] ]
 ]
 
 { #category : 'files' }
@@ -168,7 +182,33 @@ HeapSnapshot >> classes: aCollection [
 HeapSnapshot >> dominators [
 	"The tree of the holders. It is made when it is asked for the first time."
 
-	^ lock critical: [ dominators ifNil: [ dominators := graph dominators ] ]
+	^ lock critical: [ dominators ifNil: [ dominators := HeapDominatorTree on: graph ephemerons: self ephemeronNodes ] ]
+]
+
+{ #category : 'private' }
+HeapSnapshot >> ephemeronNodes [
+	"An image has a few classes of ephemerons only."
+
+	| classNodes found |
+	classNodes := (classes select: [ :class | class isEphemeron ]) keys asArray.
+	found := OrderedCollection new.
+	classNodes isEmpty ifTrue: [ ^ found ].
+	1 to: graph size do: [ :node |
+			((graph unitsOf: node) > 0 and: [ classNodes includes: (graph targetAt: (graph firstPointerOf: node)) ]) ifTrue: [
+				found add: node ] ].
+	^ found
+]
+
+{ #category : 'ways' }
+HeapSnapshot >> ephemeronWayFor: position [
+	"Answer the positions of the way through the ephemeron to the target of this pointer, or nil when that way goes through the target before."
+
+	| slot way target |
+	slot := (HeapPointer snapshot: self position: position) ephemeronPosition ifNil: [ ^ nil ].
+	way := self wayToNode: (graph ownerOfPointerAt: slot).
+	target := graph targetAt: position.
+	(way isNil or: [ way positions anySatisfy: [ :each | (graph targetAt: each) = target ] ]) ifTrue: [ ^ nil ].
+	^ way positions copyWith: slot
 ]
 
 { #category : 'ways' }
@@ -185,6 +225,13 @@ HeapSnapshot >> firstCutOf: positions [
 	[ first < positions size and: [ (self classOf: (graph strongTargetAt: (positions at: first))) isContext ] ] whileTrue: [
 		first := first + 1 ].
 	^ first
+]
+
+{ #category : 'private' }
+HeapSnapshot >> firstIndexOf: node [
+	"Answer where the elements of this collection begin in its inner array, or nil when the snapshot does not know it."
+
+	^ firstIndexes ifNotNil: [ firstIndexes at: node ifAbsent: [ 1 ] ]
 ]
 
 { #category : 'private' }
@@ -283,9 +330,10 @@ HeapSnapshot >> largest: count [
 ]
 
 { #category : 'initialization' }
-HeapSnapshot >> living: aWeakArray [
+HeapSnapshot >> living: aWeakArray firstIndexes: aDictionary [
 
-	living := aWeakArray
+	living := aWeakArray.
+	firstIndexes := aDictionary
 ]
 
 { #category : 'private' }
@@ -448,12 +496,13 @@ HeapSnapshot >> ways [
 HeapSnapshot >> waysToNode: node atMost: limit [
 	"All ways share the part from the root to the only holder of the object. Behind it, find the shortest way, cut it, and look again, until no way is left. So cutting all pointers `cut` frees the object."
 
-	| holder shared cuts found |
+	| holder shared cuts found seen |
 	holder := self dominators dominatorOf: node.
 	holder = 0 ifTrue: [ ^ #(  ) ].
 	shared := (self wayToNode: holder) positions.
 	cuts := OrderedCollection new.
 	found := OrderedCollection new.
+	seen := Set new.
 	[ found size < limit ] whileTrue: [
 			| finder way |
 			finder := HeapWayFinder on: graph.
@@ -465,7 +514,12 @@ HeapSnapshot >> waysToNode: node atMost: limit [
 			cuts add: (self bestCutOf: way).
 			found add: ((HeapPath snapshot: self positions: shared , way)
 					 cutPosition: cuts last;
-					 yourself) ].
+					 yourself).
+			self
+				addEphemeronWaysFor: shared , way
+				to: found
+				seen: seen
+				atMost: limit ].
 	^ found asArray
 ]
 

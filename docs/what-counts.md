@@ -42,20 +42,31 @@ A root is not held by any object. The holder of an object that several roots lea
 | Literal of a method or of a block | Yes. |
 | Slot of a frame: receiver, arguments, temporary variables, values on the stack | Yes. |
 | From an ephemeron to its key | No. |
-| From an ephemeron to its values | Yes, but the key is the holder. See below. |
+| From an ephemeron to its values | Yes, while the key is alive. See below. |
 | To `nil`, a small integer, a character or a small float | These are no objects of the graph. |
 
 ### Ephemerons
 
-An ephemeron, such as `WeakKeyAssociation` or the entry of a `FinalizationRegistry`, keeps its value only while something else keeps its key. So the graph has a pointer from the *key* to the value. In a path it reads:
+An ephemeron, such as the `WeakKeyAssociation` of a `WeakKeyDictionary` or the entry of a `FinalizationRegistry`, keeps its value only while something else keeps its key. So the value needs two objects: it goes away when the key goes away, and also when the ephemeron does.
+
+**The ways.** You see both. The first one goes through the key, the second one through the ephemeron:
 
 ```
 value that a WeakKeyAssociation a Morph keeps with it -> an OrderedCollection
 ```
 
-This is exact when the ephemeron is alive as long as its key, which is the normal case.
+```
+at: a Morph -> an OrderedCollection
+cut: a WeakKeyAssociation a Morph value -> an OrderedCollection (while the key is alive)
+```
 
-An ephemeron without a key, or with a small integer as its key, is an ordinary object: it keeps its value itself.
+It is enough to cut one of them.
+
+**The sizes.** The size of the value is in the retained size of the key, and also in the one of the ephemeron and of what holds the ephemeron, such as the dictionary. So the sizes of a key and of a dictionary can have the same memory in them. `holder` answers the key.
+
+The size at the ephemeron can be too small, and is never too large. It leaves a value out when something else than its keys points to it. It also leaves out what values of different keys share.
+
+**A class as the key.** A class that is a global stays in the image, so it is never the reason why a value is there. Then the ephemeron is an ordinary object: it alone keeps the value. The same is true for an ephemeron without a key, or with a small integer as its key.
 
 ### Classes and methods
 
@@ -81,4 +92,4 @@ The retained size of an object is the size of all objects that every way reaches
 
 A snapshot knows the objects of the image through a `WeakArray`. So it holds none of them, and an object that dies later is `nil` in the snapshot: its size and its pointers are still known.
 
-A snapshot needs memory of its own. When the VM has a limit, `Smalltalk vm maxOldSpaceSize`, and the snapshot does not fit, it signals `HeapNotEnoughMemory` before the arrays are made. When the VM has no limit, it is signaled as soon as the VM cannot give more.
+A snapshot needs memory of its own. When it does not fit, it signals `HeapNotEnoughMemory` before the arrays are made. See [Time and memory](measures.md).

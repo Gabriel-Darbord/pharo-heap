@@ -8,6 +8,8 @@ I use the algorithm of Lengauer and Tarjan, in its simple version (A Fast Algori
 	| tree |
 	tree := (HeapGraph pointers: #( #( 2 3 ) #( 4 ) #( 4 ) #( ) ) roots: #( 1 )) dominators.
 	tree dominatorOf: 4. ""1, because 2 and 3 both point to 4""
+
+The value of an ephemeron goes away with its key and with the ephemeron. In the tree it is below the key. When I know the `ephemerons`, its size counts for what holds the ephemeron too: see `HeapEphemeronShare`. `sharedValues` has these values by their anchor.
 "
 Class {
 	#name : 'HeapDominatorTree',
@@ -18,7 +20,9 @@ Class {
 		'retainedSizes',
 		'childOffsets',
 		'children',
-		'reachedCount'
+		'reachedCount',
+		'ephemerons',
+		'sharedValues'
 	],
 	#category : 'Heap-Graph',
 	#package : 'Heap',
@@ -28,10 +32,29 @@ Class {
 { #category : 'instance creation' }
 HeapDominatorTree class >> on: aGraph [
 
+	^ self on: aGraph ephemerons: #(  )
+]
+
+{ #category : 'instance creation' }
+HeapDominatorTree class >> on: aGraph ephemerons: nodes [
+	"The nodes are the ephemerons of the graph."
+
 	^ self new
-		  graph: aGraph;
+		  graph: aGraph ephemerons: nodes;
 		  build;
 		  yourself
+]
+
+{ #category : 'building' }
+HeapDominatorTree >> addValue: value units: units from: anchor to: end [
+	"Add the size of a value to the nodes from the anchor up to this end, but not to the end."
+
+	| node |
+	(sharedValues at: anchor ifAbsentPut: [ OrderedCollection new ]) add: value.
+	node := anchor.
+	[ node = end ] whileFalse: [
+			retainedSizes at: node put: (retainedSizes at: node) + units.
+			node := dominators at: node ]
 ]
 
 { #category : 'building' }
@@ -42,7 +65,11 @@ HeapDominatorTree >> build [
 	builder graph: graph.
 	builder build.
 	self collectSizesFrom: builder.
-	self collectChildrenFrom: builder
+	self collectChildrenFrom: builder.
+	ephemerons isEmpty ifTrue: [ ^ self ].
+	HeapEphemeronShare new
+		tree: self graph: graph builder: builder;
+		shareAll: ephemerons
 ]
 
 { #category : 'accessing' }
@@ -95,6 +122,22 @@ HeapDominatorTree >> collectSizesFrom: aBuilder [
 			retainedSizes at: dominator put: (retainedSizes at: dominator) + (retainedSizes at: node) ]
 ]
 
+{ #category : 'private' }
+HeapDominatorTree >> countBelow: node anchorsDo: aBlock [
+	"Answer how many nodes the tree has below this one, itself included. Evaluate the block with the values that have one of them as anchor."
+
+	| pending total |
+	pending := OrderedCollection with: node.
+	total := 0.
+	[ pending isEmpty ] whileFalse: [
+			| current |
+			current := pending removeLast.
+			total := total + 1.
+			sharedValues at: current ifPresent: aBlock.
+			pending addAll: (self childrenOf: current) ].
+	^ total
+]
+
 { #category : 'accessing' }
 HeapDominatorTree >> dominatorOf: node [
 	"Answer the only holder of this node: the nearest node that every way from the root goes through. It is the root itself when several roots lead to the node, and 0 when no way does."
@@ -103,9 +146,11 @@ HeapDominatorTree >> dominatorOf: node [
 ]
 
 { #category : 'initialization' }
-HeapDominatorTree >> graph: aGraph [
+HeapDominatorTree >> graph: aGraph ephemerons: nodes [
 
-	graph := aGraph
+	graph := aGraph.
+	ephemerons := nodes.
+	sharedValues := Dictionary new
 ]
 
 { #category : 'testing' }
@@ -116,6 +161,18 @@ HeapDominatorTree >> is: node heldBy: holder [
 	current := node.
 	[ current = 0 or: [ current = holder ] ] whileFalse: [ current := dominators at: current ].
 	^ current = holder and: [ self reaches: node ]
+]
+
+{ #category : 'private' }
+HeapDominatorTree >> is: node heldByOneOf: nodes [
+	"Tell whether one of these nodes is above this one in the tree."
+
+	| current |
+	current := dominators at: node.
+	[ current = 0 ] whileFalse: [
+			(nodes includes: current) ifTrue: [ ^ true ].
+			current := dominators at: current ].
+	^ false
 ]
 
 { #category : 'accessing' }
@@ -148,12 +205,12 @@ HeapDominatorTree >> reaches: node [
 HeapDominatorTree >> retainedCountOf: node [
 	"Answer how many objects go away with this node, itself included."
 
-	| pending total |
-	pending := OrderedCollection with: node.
-	total := 0.
-	[ pending isEmpty ] whileFalse: [
-			total := total + 1.
-			pending addAll: (self childrenOf: pending removeLast) ].
+	| values total |
+	values := Set new.
+	total := self countBelow: node anchorsDo: [ :found | values addAll: found ].
+	values := values reject: [ :value | self is: value heldBy: node ].
+	values do: [ :value |
+		(self is: value heldByOneOf: values) ifFalse: [ total := total + (self countBelow: value anchorsDo: [ :found |  ]) ] ].
 	^ total
 ]
 
@@ -162,4 +219,10 @@ HeapDominatorTree >> retainedSizeOf: node [
 	"Answer how many bytes become free when this node goes away."
 
 	^ (retainedSizes at: node) * 8
+]
+
+{ #category : 'accessing' }
+HeapDominatorTree >> retainedUnitsOf: node [
+
+	^ retainedSizes at: node
 ]

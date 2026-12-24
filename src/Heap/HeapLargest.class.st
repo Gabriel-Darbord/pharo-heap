@@ -5,6 +5,8 @@ I keep the nodes that hold most, out of those that are added to me, and forget t
 	largest := HeapLargest of: 20 in: heap dominators.
 	(heap dominators childrenOf: 1) do: [ :node | largest add: node ].
 	largest nodes ""the largest one is the first""
+
+I let `found` become more than twice as long as the `limit`, and then sort it and keep the first ones. From then on a node must hold more than the last of these, the `threshold`. Of nodes with the same size, the first one that was added comes first.
 "
 Class {
 	#name : 'HeapLargest',
@@ -12,7 +14,8 @@ Class {
 	#instVars : [
 		'limit',
 		'tree',
-		'found'
+		'found',
+		'threshold'
 	],
 	#category : 'Heap-Model',
 	#package : 'Heap',
@@ -31,7 +34,7 @@ HeapLargest class >> of: anInteger in: aDominatorTree [
 HeapLargest >> accepts: node [
 	"Tell whether the node holds enough to be kept."
 
-	^ found size < limit or: [ (tree retainedSizeOf: node) > (tree retainedSizeOf: found last) ]
+	^ (tree retainedSizeOf: node) > threshold
 ]
 
 { #category : 'adding' }
@@ -39,13 +42,23 @@ HeapLargest >> add: node [
 
 	(self accepts: node) ifFalse: [ ^ self ].
 	found add: node.
-	found size > limit ifTrue: [ found removeLast ]
+	found size > (limit * 2 + 100) ifTrue: [ self forgetSmallOnes ]
+]
+
+{ #category : 'private' }
+HeapLargest >> forgetSmallOnes [
+
+	found := OrderedCollection withAll: self nodes.
+	threshold := found ifEmpty: [ SmallInteger maxVal ] ifNotEmpty: [ tree retainedSizeOf: found last ]
 ]
 
 { #category : 'accessing' }
 HeapLargest >> nodes [
+	"The method sort: keeps the order of nodes with the same size."
 
-	^ found asArray
+	| sorted |
+	sorted := found asArray sort: [ :a :b | (tree retainedSizeOf: a) >= (tree retainedSizeOf: b) ].
+	^ sorted first: (limit min: sorted size)
 ]
 
 { #category : 'initialization' }
@@ -53,5 +66,6 @@ HeapLargest >> setLimit: anInteger tree: aDominatorTree [
 
 	limit := anInteger.
 	tree := aDominatorTree.
-	found := SortedCollection sortBlock: [ :a :b | (tree retainedSizeOf: a) >= (tree retainedSizeOf: b) ]
+	found := OrderedCollection new.
+	threshold := -1
 ]

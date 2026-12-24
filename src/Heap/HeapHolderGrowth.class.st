@@ -3,6 +3,8 @@ I say that an old object, the `holder`, now holds new objects of one class. `byt
 
 	(HeapSnapshot take growthSince: before) byHolder first objects first whyAlive
 
+`objects` are the ones that the holder holds directly, and `count` is their number. `behind` counts the new objects of the same class that these hold in their turn. In a linked list the holder holds one link, and all others are behind it. `total` is the sum.
+
 The holder is the object of all roots when several old objects lead to the new ones: ask one of the new objects for `allWays` then.
 "
 Class {
@@ -12,7 +14,8 @@ Class {
 		'holder',
 		'className',
 		'objects',
-		'bytes'
+		'bytes',
+		'behind'
 	],
 	#category : 'Heap-Growth',
 	#package : 'Heap',
@@ -28,10 +31,18 @@ HeapHolderGrowth class >> holder: aHeapObject className: aString [
 ]
 
 { #category : 'adding' }
-HeapHolderGrowth >> add: aHeapObject [
+HeapHolderGrowth >> add: aHeapObject behind: anInteger [
+	"The number counts the new objects of the same class that this one holds."
 
 	objects add: aHeapObject.
-	bytes := bytes + aHeapObject retainedSize
+	bytes := bytes + aHeapObject retainedSize.
+	behind := behind + anInteger
+]
+
+{ #category : 'accessing' }
+HeapHolderGrowth >> behind [
+
+	^ behind
 ]
 
 { #category : 'accessing' }
@@ -76,7 +87,13 @@ HeapHolderGrowth >> printOn: aStream [
 				 ifFalse: [ ' holds ' ]);
 		print: self count;
 		nextPutAll: ' new ';
-		nextPutAll: className;
+		nextPutAll: className.
+	behind > 0 ifTrue: [
+			aStream
+				nextPutAll: ' with ';
+				print: behind;
+				nextPutAll: ' more behind' ].
+	aStream
 		nextPutAll: ' (';
 		nextPutAll: bytes asStringWithCommas;
 		nextPutAll: ' bytes)'
@@ -88,5 +105,12 @@ HeapHolderGrowth >> setHolder: aHeapObject className: aString [
 	holder := aHeapObject.
 	className := aString.
 	objects := OrderedCollection new.
-	bytes := 0
+	bytes := 0.
+	behind := 0
+]
+
+{ #category : 'accessing' }
+HeapHolderGrowth >> total [
+
+	^ self count + behind
 ]

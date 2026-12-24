@@ -15,7 +15,7 @@ HeapNoFalseAlarmTest >> actions [
 	"Each action is done as it is, in a process of its own, and below an exception that is handled."
 
 	| actions |
-	actions := self collectionActions , self languageActions , self systemActions , self morphActions.
+	actions := self collectionActions , self languageActions , self systemActions , self morphActions , self windowActions.
 	^ actions , (actions collect: [ :action | [ self inProcess: action ] ])
 	  , (actions collect: [ :action | [ self afterError: action ] ])
 ]
@@ -175,4 +175,28 @@ HeapNoFalseAlarmTest >> testActionsThatLeakNothing [
 HeapNoFalseAlarmTest >> testThereAreAHundredActions [
 
 	self assert: self actions size >= 100
+]
+
+{ #category : 'actions' }
+HeapNoFalseAlarmTest >> windowActions [
+	"The cursor of a text blinks, and its alarm keeps the closed window for a second."
+
+	^ {
+		  [ self windowWith: [ :presenter | presenter newLabel label: 'text' ] ].
+		  [ self windowWith: [ :presenter | presenter newTextInput ] ].
+		  [ self windowWith: [ :presenter | presenter newText ] ] }
+]
+
+{ #category : 'actions' }
+HeapNoFalseAlarmTest >> windowWith: aBlock [
+	"Open and close a window with the presenter that the block makes, and answer the window."
+
+	| presenter window |
+	presenter := SpPresenter new.
+	presenter layout: (SpBoxLayout newTopToBottom
+			 add: (aBlock value: presenter);
+			 yourself).
+	window := presenter open.
+	window close.
+	^ window
 ]

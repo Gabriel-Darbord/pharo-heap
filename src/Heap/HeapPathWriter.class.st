@@ -122,17 +122,14 @@ HeapPathWriter >> numberOfStepWithPointer: anInteger [
 
 { #category : 'writing' }
 HeapPathWriter >> orderedName [
-	"The first element is not always the first one of the array. Only the living collection knows where it is."
+	"The first element is not always the first one of the array. A file does not know where it is."
 
 	| collection slot first |
 	collection := (pointers at: index) holder.
 	slot := (pointers at: index + 1) index.
-	first := collection object ifNotNil: [ :object |
-		         HeapMirror slotOf: object at: (collection heapClass variableNames indexOf: 'firstIndex') ].
+	first := collection snapshot firstIndexOf: collection node.
 	index := index + 2.
-	^ first isInteger
-		  ifTrue: [ 'at: ' , (slot - first + 1) printString ]
-		  ifFalse: [ 'element' ]
+	^ first ifNil: [ 'element' ] ifNotNil: [ 'at: ' , (slot - first + 1) printString ]
 ]
 
 { #category : 'initialization' }

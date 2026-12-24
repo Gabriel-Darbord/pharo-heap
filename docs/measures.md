@@ -43,7 +43,14 @@ computed, more is needed for a short time: plan with twice the memory of a
 snapshot with its holders, or write the snapshot to a file and look at it in
 another image.
 
-When the VM has a limit for its memory (`--maxOldSpaceSize`), and the snapshot
-does not fit, `HeapNotEnoughMemory` is signaled before anything is made. The
-image goes on as before. Without a limit it is signaled when the VM cannot give
-more.
+When the snapshot does not fit, `HeapNotEnoughMemory` is signaled before its
+arrays are made. The image goes on as before. Two limits count, and the lower one
+decides:
+
+- the limit of the VM, `Smalltalk vm maxOldSpaceSize`. Most images have none;
+- the memory that the computer still has. We ask macOS and Linux for it.
+
+On Windows the second limit is not known. In a container the tool reads the
+memory of the whole computer, and does not see the limit of the container. In
+both cases the system may stop the image before `HeapNotEnoughMemory` is
+signaled. So give the VM a limit there, with `--maxOldSpaceSize`.

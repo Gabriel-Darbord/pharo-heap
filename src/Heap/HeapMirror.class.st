@@ -15,6 +15,15 @@ Class {
 }
 
 { #category : 'primitives' }
+HeapMirror class >> behaviorHashOf: aBehavior [
+	"The hash of a class is its index in the class table of the VM. See Behavior>>#basicIdentityHash. The primitive 75 would give a class without a hash any number, and the VM would then make its instances with a wrong class.
+	The primitive fails for a class object that nobody has initialized. It has no index and no hash yet, and must not get one: answer 0."
+
+	<primitive: 175>
+	^ 0
+]
+
+{ #category : 'primitives' }
 HeapMirror class >> classOf: anObject [
 
 	<primitive: 111>
@@ -29,16 +38,30 @@ HeapMirror class >> fixedSizeOf: aClass [
 
 { #category : 'reading' }
 HeapMirror class >> formatOf: aClass [
-	"The format is the third variable of every class. The VM relies on it."
+	"The format is the third variable of every class. The VM relies on it. A class object that nobody has initialized has none, and no instances: 0 says that they have no variables."
 
-	^ self slotOf: aClass at: 3
+	| value |
+	value := self slotOf: aClass at: 3.
+	^ (self classOf: value) == SmallInteger
+		  ifTrue: [ value ]
+		  ifFalse: [ 0 ]
 ]
 
 { #category : 'primitives' }
 HeapMirror class >> hashOf: anObject [
+	"Only for an object that is no class, or for one that has its hash already: see behaviorHashOf:."
 
 	<primitive: 75>
 	^ self primitiveFailed
+]
+
+{ #category : 'reading' }
+HeapMirror class >> identityHashOf: anObject [
+	"Answer the hash that the VM gives to any object, a class or not."
+
+	^ (self is: anObject from: Behavior)
+		  ifTrue: [ self behaviorHashOf: anObject ]
+		  ifFalse: [ self hashOf: anObject ]
 ]
 
 { #category : 'primitives' }
@@ -49,13 +72,20 @@ HeapMirror class >> indexableSizeOf: anObject [
 ]
 
 { #category : 'reading' }
-HeapMirror class >> is: anObject from: aClass [
-	"Tell whether the object is an instance of the class or of one that inherits from it. The superclass is the first variable of every class."
+HeapMirror class >> is: aClass below: anotherClass [
+	"Tell whether the first class is the second one, or inherits from it. The superclass is the first variable of every class."
 
 	| class |
-	class := self classOf: anObject.
-	[ class == nil or: [ class == aClass ] ] whileFalse: [ class := self slotOf: class at: 1 ].
-	^ class == aClass
+	class := aClass.
+	[ class == nil or: [ class == anotherClass ] ] whileFalse: [ class := self slotOf: class at: 1 ].
+	^ class == anotherClass
+]
+
+{ #category : 'reading' }
+HeapMirror class >> is: anObject from: aClass [
+	"Tell whether the object is an instance of the class or of one that inherits from it."
+
+	^ self is: (self classOf: anObject) below: aClass
 ]
 
 { #category : 'reading' }

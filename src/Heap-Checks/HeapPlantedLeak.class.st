@@ -39,7 +39,7 @@ HeapPlantedLeak class >> kind: aSymbol depth: anInteger [
 { #category : 'accessing' }
 HeapPlantedLeak class >> kinds [
 
-	^ #( #global #classVariable #block #process #announcement #finalizer #cache )
+	^ #( #global #classVariable #block #process #announcement #finalizer #cache #cacheByClass #cacheByObject )
 ]
 
 { #category : 'leaks' }
@@ -68,6 +68,31 @@ HeapPlantedLeak >> cache: anObject [
 	Cache ifNil: [ Cache := Dictionary new ].
 	Cache at: self identityHash put: anObject.
 	^ Cache
+]
+
+{ #category : 'leaks' }
+HeapPlantedLeak >> cacheByClass: anObject [
+	"The key is a class that stays, so the entry of a dictionary with weak keys stays too."
+
+	| cache |
+	cache := WeakKeyDictionary new.
+	self keep: cache.
+	cache at: Morph put: anObject.
+	^ cache
+]
+
+{ #category : 'leaks' }
+HeapPlantedLeak >> cacheByObject: anObject [
+	"The key is an object that something else keeps."
+
+	| cache key |
+	cache := WeakKeyDictionary new.
+	key := Object new.
+	self
+		keep: key;
+		keep: cache.
+	cache at: key put: anObject.
+	^ cache
 ]
 
 { #category : 'leaks' }

@@ -9,8 +9,9 @@ README names.
 | --- | --- |
 | Who holds whom | The Python library networkx computes the dominators of 300 random graphs of real objects, with up to 10,000 objects each, and of the whole image. All must be the same. |
 | Retained size | For objects chosen by chance, a process cuts every pointer that keeps the object, collects the garbage, and measures the memory that became free. It must be the retained size, to the byte. |
-| Why it is alive | 100 leaks are planted by a program: in a global, a class variable, a block, a process, an announcement, a finalizer and a cache. Each one must be found, with the planted holder on the way. Each pointer of the way is checked on the living objects. Cut there, the object must go away. |
-| `assertReleased:` | 100 actions that leak nothing must pass, ten times in a row. |
+| Why it is alive | 100 leaks are planted by a program: in a global, a class variable, a block, a process, an announcement, a finalizer and caches with weak keys. Each one must be found, with the planted holder on the way. Each pointer of the way is checked on the living objects. Cut there, the object must go away. |
+| `assertReleased:` | 100 actions that leak nothing must pass, ten times in a row. Some open and close a window, also one with a text field. |
+| Sizes with ephemerons | On 60 random graphs, a slow and simple program removes each object in turn and counts what is no longer reached. No size may be larger than that. |
 
 ## Run them
 

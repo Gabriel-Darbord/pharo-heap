@@ -43,12 +43,14 @@ HeapGrowth class >> from: anOldSnapshot to: aSnapshot [
 
 { #category : 'instance creation' }
 HeapGrowth class >> of: aBlock times: anInteger [
-	"Do an action once, so that what it only sets up the first time is there. Then answer what doing it so many times more leaves behind."
+	"Do an action once, so that what it only sets up the first time is there. Then answer what doing it so many times more leaves behind. A closed window may live a little longer, so wait before each snapshot."
 
 	| before |
 	aBlock value.
+	HeapPause new untilWindowsAreGone.
 	before := HeapSnapshot take.
 	anInteger timesRepeat: aBlock.
+	HeapPause new untilWindowsAreGone.
 	^ (self from: before to: HeapSnapshot take)
 		  times: anInteger;
 		  yourself
@@ -80,7 +82,7 @@ HeapGrowth >> byClass [
 
 { #category : 'accessing' }
 HeapGrowth >> byHolder [
-	"Answer a HeapHolderGrowth for each old object that holds new ones, and for each class of these. Only the new objects that the old one holds directly are counted: they hold the others. The one that holds most bytes is the first."
+	"Answer a HeapHolderGrowth for each old object that holds new ones, and for each class of these. The new objects that the old one holds directly are listed, and those of the same class behind them are counted. The one that holds most bytes is the first."
 
 	| growths |
 	growths := Dictionary new.
@@ -92,7 +94,9 @@ HeapGrowth >> byHolder [
 					object := after objectAt: node.
 					(growths
 						 at: holder -> object className
-						 ifAbsentPut: [ HeapHolderGrowth holder: (after objectAt: holder) className: object className ]) add: object ] ].
+						 ifAbsentPut: [ HeapHolderGrowth holder: (after objectAt: holder) className: object className ])
+						add: object
+						behind: (self numberOfNewBehind: node) ] ].
 	^ growths values asArray sort: [ :a :b | a bytes >= b bytes ]
 ]
 
@@ -214,6 +218,23 @@ HeapGrowth >> newObjects [
 ]
 
 { #category : 'private' }
+HeapGrowth >> numberOfNewBehind: node [
+	"Answer how many new objects of the same class this one holds, directly or not."
+
+	| graph class pending count |
+	graph := after graph.
+	class := graph targetAt: (graph firstPointerOf: node).
+	count := 0.
+	pending := OrderedCollection withAll: (after dominators childrenOf: node).
+	[ pending isEmpty ] whileFalse: [
+			| each |
+			each := pending removeLast.
+			((graph targetAt: (graph firstPointerOf: each)) = class and: [ self isNew: each ]) ifTrue: [ count := count + 1 ].
+			pending addAll: (after dominators childrenOf: each) ].
+	^ count
+]
+
+{ #category : 'private' }
 HeapGrowth >> oldHolderOf: node [
 	"Answer the holder of a new node when it is old, and 0 when it is new too. The inner array of a collection stands for the collection."
 
@@ -240,9 +261,9 @@ HeapGrowth >> printOn: aStream [
 
 { #category : 'accessing' }
 HeapGrowth >> repeated [
-	"Answer the parts of `byHolder` where the action left the same number of objects each time that it was done."
+	"Answer the parts of `byHolder` where the action can have left an object each time that it was done: there are at least as many new ones as times. An action can also leave more, and the rest of the image can add some."
 
-	^ self byHolder select: [ :growth | growth count \\ times = 0 ]
+	^ self byHolder select: [ :growth | growth total >= times ]
 ]
 
 { #category : 'initialization' }

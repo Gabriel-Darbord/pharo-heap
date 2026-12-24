@@ -12,16 +12,25 @@ growth := HeapGrowth of: [ MyWindow new open; close ] times: 10.
 growth repeated
 ```
 
-`repeated` answers the objects that hold more after the action, where the number
-of new objects can be divided by 10. The rest of the image changes too, for
-example its caches and its processes, but not ten times. A line looks like this:
+`repeated` answers the objects that hold at least 10 new objects of one class
+after the action: one or more for each time. The rest of the image changes too,
+for example its caches and its processes, but rarely so often. A line looks like
+this:
 
 ```
 an OrderedCollection holds 10 new MyWindow (12,480 bytes)
 ```
 
+In a linked list, each new object holds the next one. Then the line counts those
+behind the first one:
+
+```
+an Array holds 1 new Array with 9 more behind (528 bytes)
+```
+
 The action is done once before the first snapshot, so what it makes only the
-first time does not count.
+first time does not count. Before each snapshot, `of:times:` waits one and a half
+seconds, so that closed windows can go away.
 
 When you cannot repeat the action in code, take two snapshots:
 
@@ -37,7 +46,7 @@ A growth answers:
 | --- | --- |
 | `byHolder` | The old objects that hold new objects, the largest first. A leak shows here. |
 | `byClass` | For each class, how many instances and bytes more or less. |
-| `repeated` | The part of `byHolder` that grew the same way each time. |
+| `repeated` | The part of `byHolder` with at least one new object for each time. Only for `of:times:`. |
 | `newObjects`, `goneObjects`, `largerObjects` | The objects. |
 | `bytes` | The difference in bytes. |
 

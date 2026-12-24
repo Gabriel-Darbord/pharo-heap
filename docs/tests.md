@@ -42,10 +42,14 @@ cut: an Array [12] -> a Morph
 ## The time it takes
 
 An assertion that passes takes no snapshot: it collects the garbage and looks
-whether the object is gone. A finalizer or another process may need its turn
-first, so the assertion tries several times, and waits a little in between. Only
-an object that stays is looked up in a snapshot. So a failure takes a second or
-more, and a success much less.
+whether the object is gone. It looks again and again, for up to three seconds,
+because something may still have to let the object go: a finalizer, another
+process, or an alarm of a window. For example, the cursor of a text field keeps a
+closed window for about one second.
+
+Most objects go away at once, and the assertion passes at once. A window with a
+text field takes a little more than one second. A failure takes three seconds,
+and then the time of a snapshot.
 
 An object that has no way from a root counts as released, even when the VM did
 not collect it yet.

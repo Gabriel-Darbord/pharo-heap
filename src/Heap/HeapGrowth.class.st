@@ -105,13 +105,21 @@ HeapGrowth >> bytes [
 
 { #category : 'private' }
 HeapGrowth >> count: aSnapshot with: factor in: aDictionary [
+	"Count by the node of the class first, in arrays of numbers. With millions of objects, a lookup by name for each one makes much garbage."
 
+	| graph counts units |
+	graph := aSnapshot graph.
+	counts := WordArray new: graph size.
+	units := WordArray new: graph size.
 	aSnapshot dominators reachedNodesDo: [ :node |
-			| name |
-			name := (aSnapshot classOf: node) name.
-			(aDictionary at: name ifAbsentPut: [ HeapClassGrowth className: name ])
-				addCount: factor
-				bytes: (aSnapshot graph sizeOf: node) * factor ]
+			| class |
+			class := graph targetAt: (graph firstPointerOf: node).
+			counts at: class put: (counts at: class) + 1.
+			units at: class put: (units at: class) + (graph unitsOf: node) ].
+	aSnapshot classes do: [ :class |
+			(aDictionary at: class name ifAbsentPut: [ HeapClassGrowth className: class name ])
+				addCount: (counts at: class node) * factor
+				bytes: (units at: class node) * 8 * factor ]
 ]
 
 { #category : 'enumerating' }

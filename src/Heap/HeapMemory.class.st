@@ -52,3 +52,9 @@ HeapMemory >> signalNeeded: bytes available: available [
 		  availableBytes: available;
 		  signal
 ]
+
+{ #category : 'initialization' }
+HeapMemory >> virtualMachine: aVirtualMachine [
+
+	virtualMachine := aVirtualMachine
+]

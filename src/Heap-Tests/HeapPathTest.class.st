@@ -1,6 +1,6 @@
 Class {
 	#name : 'HeapPathTest',
-	#superclass : 'TestCase',
+	#superclass : 'HeapTestCase',
 	#instVars : [
 		'heap',
 		'objects'

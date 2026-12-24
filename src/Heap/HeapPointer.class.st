@@ -196,7 +196,7 @@ HeapPointer >> target [
 
 { #category : 'accessing' }
 HeapPointer >> temporaryName [
-	"Answer the name of a variable of a frame, or of a variable that a block took from outside. Answer nil when the snapshot does not know it: the names come from the source of the method, and only the living object shows which one it is."
+	"Answer the name of a variable of a frame, or of a variable that a block took from outside. Answer nil when the snapshot does not know it: the names come from the source of the method, and only the living object shows which one it is. A block has no names, but the frame that would run it has."
 
 	| class object target name |
 	class := snapshot classOf: holderNode.
@@ -205,19 +205,24 @@ HeapPointer >> temporaryName [
 	object == nil ifTrue: [ ^ nil ].
 	target := self target object.
 	name := [
-		        class isContext
-			        ifTrue: [ self variableOf: object with: target ]
-			        ifFalse: [ object compiledBlock ast scope copiedVarNames asArray at: self index - class fixedSize ifAbsent: [ nil ] ] ]
+		        | frame |
+		        frame := class isContext
+			                 ifTrue: [ object ]
+			                 ifFalse: [ object asContextWithSender: nil ].
+		        self variableOf: frame with: target ]
 		        on: Error
 		        do: [ nil ].
-	^ (name isNil or: [ name first isDigit ]) ifFalse: [ 'temporary variable ' , name ]
+	^ name ifNotNil: [ 'temporary variable ' , name ]
 ]
 
 { #category : 'accessing' }
 HeapPointer >> variableOf: aContext with: anObject [
+	"A name that the frame has not reached yet cannot be read."
 
-	| information names |
-	information := aContext compiledCode debugInfo.
-	names := information variableNamesAt: (aContext pc ifNil: [ aContext compiledCode initialPC ]).
-	^ names detect: [ :name | (information readVariableNamed: name fromContext: aContext) == anObject ] ifNone: [ nil ]
+	^ aContext temporaryVariableNames
+		  detect: [ :name |
+				  [ (aContext tempNamed: name) == anObject ]
+					  on: Error
+					  do: [ false ] ]
+		  ifNone: [ nil ]
 ]

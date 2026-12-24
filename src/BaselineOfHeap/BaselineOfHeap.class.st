@@ -23,9 +23,11 @@ BaselineOfHeap >> baseline: spec [
 			spec
 				package: 'Heap';
 				package: 'Heap-SUnit' with: [ spec requires: #( 'Heap' ) ];
-				package: 'Heap-Tests' with: [ spec requires: #( 'Heap-SUnit' ) ].
+				package: 'Heap-Tests' with: [ spec requires: #( 'Heap-SUnit' ) ];
+				package: 'Heap-Checks' with: [ spec requires: #( 'Heap-Tests' ) ].
 			spec
 				group: 'default' with: #( 'Core' );
 				group: 'Core' with: #( 'Heap' 'Heap-SUnit' );
-				group: 'Tests' with: #( 'Core' 'Heap-Tests' ) ]
+				group: 'Tests' with: #( 'Core' 'Heap-Tests' );
+				group: 'Checks' with: #( 'Tests' 'Heap-Checks' ) ]
 ]

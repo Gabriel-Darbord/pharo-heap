@@ -1,6 +1,6 @@
 Class {
 	#name : 'HeapGrowthTest',
-	#superclass : 'TestCase',
+	#superclass : 'HeapTestCase',
 	#category : 'Heap-Tests-Tests',
 	#package : 'Heap-Tests',
 	#tag : 'Tests'

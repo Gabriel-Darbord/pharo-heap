@@ -216,10 +216,19 @@ HeapPointer >> temporaryName [
 ]
 
 { #category : 'accessing' }
+HeapPointer >> variableNamesOf: aContext [
+	"Pharo 13 has another name for this message."
+
+	^ (aContext respondsTo: #temporaryVariableNames)
+		  ifTrue: [ aContext temporaryVariableNames ]
+		  ifFalse: [ aContext tempNames ]
+]
+
+{ #category : 'accessing' }
 HeapPointer >> variableOf: aContext with: anObject [
 	"A name that the frame has not reached yet cannot be read."
 
-	^ aContext temporaryVariableNames
+	^ (self variableNamesOf: aContext)
 		  detect: [ :name |
 				  [ (aContext tempNamed: name) == anObject ]
 					  on: Error

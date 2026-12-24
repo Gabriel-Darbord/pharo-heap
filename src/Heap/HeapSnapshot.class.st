@@ -38,10 +38,73 @@ Class {
 }
 
 { #category : 'instance creation' }
+HeapSnapshot class >> readFrom: aFile [
+	"Answer the snapshot in this file. The argument is a file, or the name of one. It is a file that writeTo: made, or an image that Pharo saved: the image is read and not started, so it may be one that no longer opens. The snapshot does not know what the strings of an image say: see readWithStringsFrom:."
+
+	^ self readFrom: aFile withStrings: false
+]
+
+{ #category : 'private' }
+HeapSnapshot class >> readFrom: aFile withStrings: aBoolean [
+
+	| file |
+	file := aFile asFileReference.
+	file isDirectory ifTrue: [ ^ HeapFileError new signal: 'This is a directory. An image in several files cannot be read.' ].
+	^ file binaryReadStreamDo: [ :stream |
+			  | start |
+			  start := stream next: 4.
+			  stream position: 0.
+			  start = HeapImageReader signature
+				  ifTrue: [
+						  HeapImageReader new
+							  stream: stream;
+							  withStrings: aBoolean;
+							  read ]
+				  ifFalse: [
+						  HeapFileReader new
+							  stream: stream size: file size;
+							  read ] ]
+]
+
+{ #category : 'instance creation' }
+HeapSnapshot class >> readWithStringsFrom: aFile [
+	"As readFrom:, and what the strings of an image say is read too. A file that writeTo: made has no strings."
+
+	^ self readFrom: aFile withStrings: true
+]
+
+{ #category : 'private' }
+HeapSnapshot class >> stringClassNames [
+
+	^ #( 'ByteString' 'ByteSymbol' 'WideString' 'WideSymbol' )
+]
+
+{ #category : 'instance creation' }
 HeapSnapshot class >> take [
 	"Answer a snapshot of all objects of this image. The garbage is collected first."
 
 	^ HeapCapture new snapshotFrom: thisContext sender
+]
+
+{ #category : 'files' }
+HeapSnapshot >> addCodeTextNodesTo: aSet [
+	"Add the nodes of the methods, and of the names of globals and of class variables. A name can be missing, and then its node is 0."
+
+	| names |
+	names := #( 'GlobalVariable' 'ClassVariable' ).
+	self nodesDo: [ :node :class |
+			class isCompiledCode ifTrue: [ aSet add: node ].
+			(names includes: class name) ifTrue: [
+				aSet add: (graph targetAt: (graph firstPointerOf: node) + (class variableNames indexOf: 'name')) ] ].
+	aSet remove: 0 ifAbsent: [ ]
+]
+
+{ #category : 'files' }
+HeapSnapshot >> addStringNodesTo: aSet [
+
+	| names |
+	names := self class stringClassNames.
+	self nodesDo: [ :node :class | (names includes: class name) ifTrue: [ aSet add: node ] ]
 ]
 
 { #category : 'ways' }
@@ -78,6 +141,12 @@ HeapSnapshot >> classAt: node [
 HeapSnapshot >> classOf: node [
 
 	^ classes at: (graph targetAt: (graph firstPointerOf: node))
+]
+
+{ #category : 'private' }
+HeapSnapshot >> classes [
+
+	^ classes
 ]
 
 { #category : 'initialization' }
@@ -210,6 +279,13 @@ HeapSnapshot >> nodeOf: anObject [
 	^ nil
 ]
 
+{ #category : 'files' }
+HeapSnapshot >> nodesDo: aBlock [
+	"Evaluate the block with each object that is in the graph, and with its class."
+
+	1 to: graph size do: [ :node | (graph unitsOf: node) > 0 ifTrue: [ aBlock value: node value: (self classOf: node) ] ]
+]
+
 { #category : 'accessing' }
 HeapSnapshot >> objectAt: node [
 
@@ -254,6 +330,12 @@ HeapSnapshot >> rootNameAt: index [
 	^ rootNames at: index
 ]
 
+{ #category : 'private' }
+HeapSnapshot >> rootNames [
+
+	^ rootNames
+]
+
 { #category : 'initialization' }
 HeapSnapshot >> rootNames: anArray [
 
@@ -265,6 +347,17 @@ HeapSnapshot >> size [
 	"Answer the number of objects that a root leads to."
 
 	^ self dominators reachedCount
+]
+
+{ #category : 'files' }
+HeapSnapshot >> textNodesWithStrings: aBoolean [
+	"Answer the nodes that have a text in a file: those with the name of code, and all strings if they are asked for."
+
+	| nodes |
+	nodes := Set new.
+	self addCodeTextNodesTo: nodes.
+	aBoolean ifTrue: [ self addStringNodesTo: nodes ].
+	^ nodes asArray sort
 ]
 
 { #category : 'private' }
@@ -345,4 +438,31 @@ HeapSnapshot >> whyAlive: anObject [
 	"Answer the shortest way from a root to this object, a HeapPath. Answer nil when only weak pointers lead to it, or when it was not there."
 
 	^ (self objectFor: anObject) ifNotNil: [ :object | object whyAlive ]
+]
+
+{ #category : 'files' }
+HeapSnapshot >> writeTo: aFile [
+	"Write me to a file that readFrom: can read, in this image or in another one. A file with this name is replaced.
+	What the strings say is not written, and neither is what the symbols say, except the names of globals, class variables and methods."
+
+	self writeTo: aFile withStrings: false
+]
+
+{ #category : 'files' }
+HeapSnapshot >> writeTo: aFile withStrings: aBoolean [
+
+	aFile asFileReference
+		ensureDelete;
+		binaryWriteStreamDo: [ :stream |
+				HeapFileWriter new
+					snapshot: self stream: stream;
+					withStrings: aBoolean;
+					write ]
+]
+
+{ #category : 'files' }
+HeapSnapshot >> writeWithStringsTo: aFile [
+	"As writeTo:, with the text of every string and of every symbol. Give the file only to people who may see all that is in the image."
+
+	self writeTo: aFile withStrings: true
 ]

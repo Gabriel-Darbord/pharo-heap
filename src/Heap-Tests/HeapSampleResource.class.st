@@ -44,10 +44,20 @@ HeapSampleResource >> makeObjects [
 		at: #key put: HeapSampleNode new;
 		at: #proxy put: { (HeapSampleProxy on: HeapSampleNode new) };
 		at: #block put: (self blockWith: HeapSampleNode new);
-		at: #method put: HeapSampleNode >> #first.
+		at: #method put: HeapSampleNode >> #first;
+		at: #secret put: self makeSecrets.
 	objects
 		at: #ephemeron put: (WeakKeyAssociation key: (objects at: #key) value: HeapSampleNode new);
 		at: #ephemeronWithoutKey put: (WeakKeyAssociation key: nil value: HeapSampleNode new)
+]
+
+{ #category : 'running' }
+HeapSampleResource >> makeSecrets [
+	"Answer a string and a symbol that no source has."
+
+	^ {
+		  ('secret' , 1000000000 atRandom printString).
+		  ('hidden' , 1000000000 atRandom printString) asSymbol }
 ]
 
 { #category : 'accessing' }

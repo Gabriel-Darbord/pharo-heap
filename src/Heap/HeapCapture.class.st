@@ -1,5 +1,5 @@
 "
-I read all objects of the image into the arrays of a `HeapGraph`.
+I read all objects of the living image into the arrays of a `HeapGraph`.
 
 I work in a process of my own, at the highest priority, while the process that asked waits: no pointer changes while I read. I send no message to the objects that I read. `HeapMirror` asks the VM for their classes and slots.
 
@@ -13,7 +13,7 @@ What I leave out, and what the roots are, is said in `docs/what-counts.md`. In s
 "
 Class {
 	#name : 'HeapCapture',
-	#superclass : 'Object',
+	#superclass : 'HeapGraphMaker',
 	#instVars : [
 		'caller',
 		'callerContext',
@@ -21,16 +21,8 @@ Class {
 		'heads',
 		'links',
 		'classTable',
-		'offsets',
-		'edges',
-		'sizes',
-		'ephemerons',
-		'ephemeronValues',
-		'roots',
-		'position',
 		'literalMethod',
 		'literalArguments',
-		'rootNames',
 		'strings',
 		'ownContexts',
 		'hashes'
@@ -43,8 +35,7 @@ Class {
 { #category : 'roots' }
 HeapCapture >> addRoot: anObject named: aString [
 
-	roots add: (self nodeOf: anObject).
-	rootNames add: aString
+	self addRootNode: (self nodeOf: anObject) named: aString
 ]
 
 { #category : 'private' }
@@ -59,19 +50,16 @@ HeapCapture >> capture [
 
 	Smalltalk garbageCollect.
 	self writeStacks.
-	objects := SystemNavigation default allObjectsOrNil.
+	HeapMemory new require: self bytesForObjects during: [ objects := SystemNavigation default allObjectsOrNil ].
 	objects ifNil: [ ^ HeapMemory new signalNeeded: self bytesForObjects available: nil ].
-	HeapMemory new require: objects size * 16 during: [
+	HeapMemory new require: objects size * 24 during: [
 			self fillTable.
 			self countPointers.
 			self countEphemeronValues.
 			self collectRoots.
 			self computeOffsets ].
-	HeapMemory new
-		require: (HeapGraph bytesForPointers: (offsets at: objects size + 2) objects: objects size)
-		during: [ edges := WordArray new: (offsets at: objects size + 2) - 1 ].
+	self makeEdges.
 	self writePointers.
-	self writeRoots.
 	self leaveMyselfOut.
 	self weakenObjects
 ]
@@ -92,19 +80,7 @@ HeapCapture >> collectRoots [
 ]
 
 { #category : 'counting' }
-HeapCapture >> computeOffsets [
-
-	| total |
-	offsets at: objects size + 2 put: roots size.
-	total := 1.
-	1 to: offsets size do: [ :node |
-			total := total + (offsets at: node).
-			offsets at: node put: total ]
-]
-
-{ #category : 'counting' }
 HeapCapture >> countEphemeronValues [
-	"An ephemeron keeps its values as long as something else keeps its key. So its key points to the values in the graph, and the ephemeron does not. When its key is no object of the graph, it is an ordinary object."
 
 	ephemerons do: [ :node |
 			| ephemeron key |
@@ -112,19 +88,14 @@ HeapCapture >> countEphemeronValues [
 			key := self nodeOf: (HeapMirror slotOf: ephemeron at: 1).
 			key > 0 ifTrue: [
 					2 to: (self slotsOf: ephemeron in: (self descriptionOf: (HeapMirror classOf: ephemeron))) do: [ :index |
-							| value |
-							value := self nodeOf: (HeapMirror slotOf: ephemeron at: index).
-							value > 0 ifTrue: [
-									(ephemeronValues at: key ifAbsentPut: [ OrderedCollection new ]) add: value.
-									offsets at: key + 1 put: (offsets at: key + 1) + 1 ] ] ] ]
+					self addValue: (self nodeOf: (HeapMirror slotOf: ephemeron at: index)) ofKey: key ] ] ]
 ]
 
 { #category : 'counting' }
 HeapCapture >> countPointers [
-	"Put the size of each object in `sizes`, and the number of its pointers in `offsets`, one place further. The pointer to the class counts as one."
+	"The pointer to the class counts as one."
 
-	sizes := WordArray new: objects size.
-	offsets := WordArray new: objects size + 2.
+	self prepareFor: objects size.
 	1 to: objects size do: [ :node |
 			| object class description |
 			object := objects at: node.
@@ -215,10 +186,6 @@ HeapCapture >> initialize [
 	super initialize.
 	classTable := Array new: 32768.
 	strings := Dictionary new.
-	ephemerons := OrderedCollection new.
-	ephemeronValues := Dictionary new.
-	roots := OrderedCollection new.
-	rootNames := OrderedCollection new.
 	literalMethod := HeapMirror >> #literalAt:.
 	literalArguments := Array new: 1
 ]
@@ -307,7 +274,7 @@ HeapCapture >> snapshotFrom: aContext [
 	done wait.
 	error ifNotNil: [ error signal ].
 	^ HeapSnapshot new
-		  graph: (HeapGraph offsets: offsets edges: edges sizes: sizes);
+		  graph: self graph;
 		  classes: classTable;
 		  rootNames: rootNames asArray;
 		  hashes: hashes;
@@ -345,44 +312,21 @@ HeapCapture >> weakenObjects [
 ]
 
 { #category : 'writing' }
-HeapCapture >> write: anInteger [
+HeapCapture >> writePointersOf: node [
 
-	edges at: position put: anInteger.
-	position := position + 1
-]
-
-{ #category : 'writing' }
-HeapCapture >> writeEphemeronValuesOf: node [
-
-	(ephemeronValues at: node) do: [ :value | self write: value + HeapGraph ephemeronFlag ]
-]
-
-{ #category : 'writing' }
-HeapCapture >> writePointers [
-
-	position := 1.
-	1 to: objects size do: [ :node |
-			| object |
-			object := objects at: node.
-			(sizes at: node) > 0 ifTrue: [
-					self writePointersOf: object in: (self descriptionOf: (HeapMirror classOf: object)).
-					position < (offsets at: node + 1) ifTrue: [ self writeEphemeronValuesOf: node ].
-					self assert: position = (offsets at: node + 1) ] ]
-]
-
-{ #category : 'writing' }
-HeapCapture >> writePointersOf: anObject in: aHeapClass [
-
-	self write: aHeapClass node.
-	aHeapClass hasPointers ifTrue: [
-			aHeapClass isEphemeron ifTrue: [ ^ self writePointersOfEphemeron: anObject in: aHeapClass ].
-			1 to: aHeapClass fixedSize do: [ :index | self write: (self nodeOf: (HeapMirror slotOf: anObject at: index)) ].
-			aHeapClass isWeak ifTrue: [ ^ self writeWeakPointersOf: anObject in: aHeapClass ].
-			aHeapClass fixedSize + 1 to: (self slotsOf: anObject in: aHeapClass) do: [ :index |
-			self write: (self nodeOf: (HeapMirror slotOf: anObject at: index)) ].
+	| object class |
+	object := objects at: node.
+	class := self descriptionOf: (HeapMirror classOf: object).
+	self write: class node.
+	class hasPointers ifTrue: [
+			class isEphemeron ifTrue: [ ^ self writePointersOfEphemeron: object in: class ].
+			1 to: class fixedSize do: [ :index | self write: (self nodeOf: (HeapMirror slotOf: object at: index)) ].
+			class isWeak ifTrue: [ ^ self writeWeakPointersOf: object in: class ].
+			class fixedSize + 1 to: (self slotsOf: object in: class) do: [ :index |
+			self write: (self nodeOf: (HeapMirror slotOf: object at: index)) ].
 			^ self ].
-	aHeapClass isCompiledCode ifTrue: [
-		1 to: (self slotsOf: anObject in: aHeapClass) do: [ :index | self write: (self nodeOf: (self literalOf: anObject at: index)) ] ]
+	class isCompiledCode ifTrue: [
+		1 to: (self slotsOf: object in: class) do: [ :index | self write: (self nodeOf: (self literalOf: object at: index)) ] ]
 ]
 
 { #category : 'writing' }
@@ -399,18 +343,6 @@ HeapCapture >> writePointersOfEphemeron: anObject in: aHeapClass [
 				ifFalse: [ self write: target ] ]
 ]
 
-{ #category : 'roots' }
-HeapCapture >> writeRoots [
-
-	roots do: [ :node | self write: node ]
-]
-
-{ #category : 'roots' }
-HeapCapture >> writeSlot: index of: node target: target [
-
-	edges at: (offsets at: node) + index put: target
-]
-
 { #category : 'capturing' }
 HeapCapture >> writeStacks [
 	"Make the VM write the frames of all processes as contexts, because only contexts are objects. Asking for the sender of a frame would make its context too, but one that still reads the stack of the VM. The VM then counts one slot too many in some of them, and that slot is a return address and no object."
@@ -422,14 +354,6 @@ HeapCapture >> writeStacks [
 	[ context isNil ] whileFalse: [
 			ownContexts add: context.
 			context := context sender ]
-]
-
-{ #category : 'writing' }
-HeapCapture >> writeWeak: node [
-
-	self write: (node = 0
-			 ifTrue: [ 0 ]
-			 ifFalse: [ node + HeapGraph weakFlag ])
 ]
 
 { #category : 'writing' }

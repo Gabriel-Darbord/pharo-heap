@@ -103,10 +103,17 @@ HeapObject >> heapClass [
 HeapObject >> heldObjects [
 	"Answer the objects that have this one as their holder. The one that holds most is the first."
 
-	| tree |
-	tree := snapshot dominators.
-	^ ((tree childrenOf: node) asArray sort: [ :a :b | (tree retainedSizeOf: a) >= (tree retainedSizeOf: b) ]) collect: [ :child |
-		  snapshot objectAt: child ]
+	^ self heldObjectsAtMost: self numberOfHeldObjects
+]
+
+{ #category : 'accessing' }
+HeapObject >> heldObjectsAtMost: anInteger [
+	"As heldObjects, but only the largest ones. A large collection can hold millions."
+
+	| largest |
+	largest := HeapLargest of: anInteger in: snapshot dominators.
+	(snapshot dominators childrenOf: node) do: [ :child | largest add: child ].
+	^ largest nodes collect: [ :child | snapshot objectAt: child ]
 ]
 
 { #category : 'accessing' }
@@ -163,6 +170,12 @@ HeapObject >> node [
 	"The number of the object in the graph of the snapshot."
 
 	^ node
+]
+
+{ #category : 'accessing' }
+HeapObject >> numberOfHeldObjects [
+
+	^ snapshot dominators numberOfChildrenOf: node
 ]
 
 { #category : 'accessing' }

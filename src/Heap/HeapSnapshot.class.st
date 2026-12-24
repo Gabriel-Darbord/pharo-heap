@@ -86,6 +86,16 @@ HeapSnapshot class >> take [
 	^ HeapCapture new snapshotFrom: thisContext sender
 ]
 
+{ #category : 'instance creation' }
+HeapSnapshot class >> takeWithoutPointersOf: aCollection [
+	"As take, but these objects keep nothing alive. A tool gives its own windows, so that the ways and the sizes are those of an image without the tool.
+	The objects are compared by identity, and get no message."
+
+	^ HeapCapture new
+		  ignore: aCollection;
+		  snapshotFrom: thisContext sender
+]
+
 { #category : 'files' }
 HeapSnapshot >> addCodeTextNodesTo: aSet [
 	"Add the nodes of the methods, and of the names of globals and of class variables. A name can be missing, and then its node is 0."
@@ -247,13 +257,9 @@ HeapSnapshot >> largest: count [
 	"Answer the objects that hold most, each with all that only it reaches. The largest one is the first. An object that is the inside of its holder is left out: it holds nearly all that its holder holds, as the array of a dictionary does."
 
 	| found |
-	found := SortedCollection sortBlock: [ :a :b | (self dominators retainedSizeOf: a) >= (self dominators retainedSizeOf: b) ].
-	self dominators reachedNodesDo: [ :node |
-			((found size < count or: [ (self dominators retainedSizeOf: node) > (self dominators retainedSizeOf: found last) ]) and: [
-				 (self isInside: node) not ]) ifTrue: [
-					found add: node.
-					found size > count ifTrue: [ found removeLast ] ] ].
-	^ found asArray collect: [ :node | self objectAt: node ]
+	found := HeapLargest of: count in: self dominators.
+	self dominators reachedNodesDo: [ :node | ((found accepts: node) and: [ (self isInside: node) not ]) ifTrue: [ found add: node ] ].
+	^ found nodes collect: [ :node | self objectAt: node ]
 ]
 
 { #category : 'initialization' }

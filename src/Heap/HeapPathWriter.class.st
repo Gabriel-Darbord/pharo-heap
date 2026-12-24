@@ -107,6 +107,19 @@ HeapPathWriter >> nextName [
 	^ self singleName
 ]
 
+{ #category : 'accessing' }
+HeapPathWriter >> numberOfStepWithPointer: anInteger [
+	"Answer which step the pointer with this number is a part of. Several pointers can make one step."
+
+	| number |
+	number := 0.
+	index := 1.
+	[ index <= anInteger ] whileTrue: [
+			self nextName.
+			number := number + 1 ].
+	^ number
+]
+
 { #category : 'writing' }
 HeapPathWriter >> orderedName [
 	"The first element is not always the first one of the array. Only the living collection knows where it is."

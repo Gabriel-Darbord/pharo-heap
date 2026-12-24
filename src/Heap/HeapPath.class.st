@@ -60,6 +60,15 @@ HeapPath >> isTrueNow [
 ]
 
 { #category : 'accessing' }
+HeapPath >> numberOfCutStep [
+	"Answer which one of the steps has the pointer to cut, or 0 when the way was found alone."
+
+	^ cutPosition
+		  ifNil: [ 0 ]
+		  ifNotNil: [ (HeapPathWriter on: self pointers) numberOfStepWithPointer: (positions indexOf: cutPosition) ]
+]
+
+{ #category : 'accessing' }
 HeapPath >> object [
 	"Answer the object that this way keeps alive."
 

@@ -7,6 +7,11 @@ I load Heap, which shows what an image holds in memory and why.
 - `Checks` adds the slow checks, which compare the results with other programs and with the garbage collector.
 
 The default group is `Core` and `UI`.
+
+	Metacello new
+		baseline: 'Heap';
+		repository: 'github://Gabriel-Darbord/pharo-heap/src';
+		load: 'Core'
 "
 Class {
 	#name : 'BaselineOfHeap',
@@ -23,11 +28,14 @@ BaselineOfHeap >> baseline: spec [
 			spec
 				package: 'Heap';
 				package: 'Heap-SUnit' with: [ spec requires: #( 'Heap' ) ];
+				package: 'Heap-UI' with: [ spec requires: #( 'Heap' ) ];
 				package: 'Heap-Tests' with: [ spec requires: #( 'Heap-SUnit' ) ];
+				package: 'Heap-UI-Tests' with: [ spec requires: #( 'Heap-UI' 'Heap-Tests' ) ];
 				package: 'Heap-Checks' with: [ spec requires: #( 'Heap-Tests' ) ].
 			spec
-				group: 'default' with: #( 'Core' );
+				group: 'default' with: #( 'Core' 'UI' );
 				group: 'Core' with: #( 'Heap' 'Heap-SUnit' );
-				group: 'Tests' with: #( 'Core' 'Heap-Tests' );
+				group: 'UI' with: #( 'Core' 'Heap-UI' );
+				group: 'Tests' with: #( 'Core' 'UI' 'Heap-Tests' 'Heap-UI-Tests' );
 				group: 'Checks' with: #( 'Tests' 'Heap-Checks' ) ]
 ]

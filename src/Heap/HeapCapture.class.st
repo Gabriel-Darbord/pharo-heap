@@ -25,7 +25,8 @@ Class {
 		'literalArguments',
 		'strings',
 		'ownContexts',
-		'hashes'
+		'hashes',
+		'ignored'
 	],
 	#category : 'Heap-Taking',
 	#package : 'Heap',
@@ -61,6 +62,7 @@ HeapCapture >> capture [
 	self makeEdges.
 	self writePointers.
 	self leaveMyselfOut.
+	self leaveIgnoredOut.
 	self weakenObjects
 ]
 
@@ -181,13 +183,31 @@ HeapCapture >> headerOf: aCompiledCode [
 ]
 
 { #category : 'initialization' }
+HeapCapture >> ignore: aCollection [
+	"Leave out the pointers of these objects, as if they had none."
+
+	ignored := aCollection
+]
+
+{ #category : 'initialization' }
 HeapCapture >> initialize [
 
 	super initialize.
 	classTable := Array new: 32768.
 	strings := Dictionary new.
+	ignored := #(  ).
 	literalMethod := HeapMirror >> #literalAt:.
 	literalArguments := Array new: 1
+]
+
+{ #category : 'capturing' }
+HeapCapture >> leaveIgnoredOut [
+	"The class stays: every object of the graph has one."
+
+	ignored do: [ :object |
+			| node |
+			node := self nodeOf: object.
+			node > 0 ifTrue: [ (offsets at: node) + 1 to: (offsets at: node + 1) - 1 do: [ :pointer | edges at: pointer put: 0 ] ] ]
 ]
 
 { #category : 'roots' }
@@ -308,7 +328,7 @@ HeapCapture >> weakenObjects [
 		with: objects
 		startingAt: 1.
 	objects := weak.
-	heads := links := caller := callerContext := nil
+	heads := links := caller := callerContext := ignored := nil
 ]
 
 { #category : 'writing' }

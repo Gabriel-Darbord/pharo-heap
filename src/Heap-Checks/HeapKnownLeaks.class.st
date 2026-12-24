@@ -93,6 +93,7 @@ HeapKnownLeaks >> openBrowser [
 
 { #category : 'reporting' }
 HeapKnownLeaks >> reportGrowthSince: aSnapshot title: aString [
+	"The stream can be `Stdio stdout`, which does not understand all that a printOn: sends. So give it strings."
 
 	| classes |
 	classes := (HeapSnapshot take growthSince: aSnapshot) byClass.
@@ -101,7 +102,7 @@ HeapKnownLeaks >> reportGrowthSince: aSnapshot title: aString [
 		lf.
 	(classes first: (classes size min: 20)) do: [ :each |
 			stream
-				print: each;
+				<< each printString;
 				lf ].
 	stream lf
 ]

@@ -1,0 +1,39 @@
+name: Pharo
+
+# The tests and the checks on one version of Pharo, for the workflows that
+# call it.
+on:
+  workflow_call:
+    inputs:
+      smalltalk:
+        description: The image, as smalltalkCI names it.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hpi-swa/setup-smalltalkCI@c0a3a3b942ac515b6c3846ca2f65802d353757ef # 1.6.3
+        with:
+          smalltalk-image: ${{ inputs.smalltalk }}
+      - name: Tests, planted leaks and harmless actions
+        run: smalltalkci -s ${{ inputs.smalltalk }}
+        shell: bash
+        timeout-minutes: 20
+      # smalltalkCI leaves its VM and the loaded image in its build folder.
+      - name: Holders against networkx
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --requirement checks/requirements.txt
+          PYTHON="$RUNNER_TEMP/venv/bin/python" checks/tree.sh "$HOME/.smalltalkCI/_builds/vm" "$HOME/.smalltalkCI/_builds/TravisCI.image"
+        timeout-minutes: 15
+      - name: Retained sizes against the garbage collector
+        run: checks/sizes.sh "$HOME/.smalltalkCI/_builds/vm" "$HOME/.smalltalkCI/_builds/TravisCI.image" 100 4
+        timeout-minutes: 20

@@ -7,7 +7,8 @@
 # process of its own, because the object may be one that Pharo needs. No process
 # saves, so the image stays as it is. With BYTES, only objects that hold as much
 # are chosen. An object that Pharo needs to go on gives no answer: the process
-# ends, or it is stopped after two minutes. The last lines count the results.
+# ends, or it is stopped after two minutes. The last lines count the results. The
+# status is 1 when a size differs, or when no object gave an answer.
 set -u
 
 vm=$1
@@ -35,5 +36,5 @@ awk '
 	{ for (i = 1; i < NF; i++) { if ($i == "said") said = $(i + 1); if ($i == "freed") freed = $(i + 1) } }
 	said == freed { same++; next }
 	{ different++; print "different: " $0 }
-	END { print same + 0, "equal,", different + 0, "different,", silent + 0, "without an answer" }
+	END { print same + 0, "equal,", different + 0, "different,", silent + 0, "without an answer"; exit (different > 0 || same == 0) }
 ' "$lines"

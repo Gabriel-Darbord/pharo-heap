@@ -1,0 +1,19 @@
+SmalltalkCISpec {
+  #loading : [
+    SCIMetacelloLoadSpec {
+      #baseline : 'Heap',
+      #directory : 'src',
+      #load : [ 'Checks' ],
+      #ignoreImage : true,
+      #onConflict : #useIncoming,
+      #onUpgrade : #useIncoming
+    }
+  ],
+  #testing : {
+    #packages : [
+      'Heap-Tests',
+      'Heap-UI-Tests',
+      'Heap-Checks'
+    ]
+  }
+}

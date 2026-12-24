@@ -26,14 +26,12 @@ Class {
 		'segments',
 		'segment',
 		'places',
-		'hashes',
 		'classesByIndex',
 		'classes',
 		'specialObjects',
-		'strings',
 		'headers',
-		'classTable',
-		'fileSize'
+		'fileSize',
+		'classPages'
 	],
 	#category : 'Heap-Files',
 	#package : 'Heap',
@@ -130,7 +128,7 @@ HeapImageReader >> classOf: node [
 	index > classesByIndex size ifTrue: [ classesByIndex := classesByIndex , (Array new: index) ].
 	^ (classesByIndex at: index) ifNil: [
 			  | page place |
-			  page := self placeInSlot: (index bitShift: -10) + 1 of: classTable.
+			  page := self placeInSlot: (index bitShift: -10) + 1 of: classPages.
 			  place := self placeInSlot: (index bitAnd: 1023) + 1 of: page.
 			  (self integerInSlot: 3 of: place) ifNil: [ self signalDamaged ].
 			  classesByIndex at: index put: (self classAt: place) ]
@@ -220,8 +218,7 @@ HeapImageReader >> initialize [
 	withStrings := false.
 	segments := OrderedCollection new.
 	classesByIndex := Array new: 32768.
-	classes := Dictionary new.
-	strings := Dictionary new
+	classes := Dictionary new
 ]
 
 { #category : 'memory' }
@@ -318,12 +315,11 @@ HeapImageReader >> numberObjects [
 	memory require: count * 20 during: [
 			self prepareFor: count.
 			places := WordArray new: count.
-			headers := WordArray new: count.
-			hashes := WordArray new: count ].
+			headers := WordArray new: count ].
 	node := index := 0.
 	self placesDo: [ :place |
 			index := index + 1.
-			index = 5 ifTrue: [ classTable := place ].
+			index = 5 ifTrue: [ classPages := place ].
 			(self isObjectAt: place)
 				ifTrue: [
 						node := node + 1.
@@ -495,11 +491,7 @@ HeapImageReader >> readSnapshot [
 
 	self readFile.
 	self numberObjects.
-	self countPointers.
-	self collectGlobalClasses.
-	self countEphemeronValues.
-	self collectRoots.
-	self computeOffsets.
+	self count.
 	self makeEdges.
 	self writePointers.
 	^ self snapshot

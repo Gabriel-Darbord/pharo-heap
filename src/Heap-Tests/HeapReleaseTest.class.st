@@ -135,3 +135,21 @@ HeapReleaseTest >> testSetOfObjects [
 	self deny: (set includes: HeapSampleProxy).
 	self deny: ((HeapObjectSet on: #(  )) includes: Object new)
 ]
+
+{ #category : 'tests' }
+HeapReleaseTest >> testWeakCopy [
+	"The copy has the same elements, and keeps none of them."
+
+	| original copy |
+	original := {
+		            Object new.
+		            nil.
+		            3.
+		            (Object new -> 1) }.
+	copy := HeapMirror weakCopyOf: original.
+	self assert: copy class identicalTo: WeakArray.
+	self assert: (Array withAll: copy) equals: original.
+	original := nil.
+	Smalltalk garbageCollect.
+	self assert: (Array withAll: copy) equals: #( nil nil 3 nil )
+]

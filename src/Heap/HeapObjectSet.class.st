@@ -46,7 +46,7 @@ HeapObjectSet >> includes: anObject [
 { #category : 'initialization' }
 HeapObjectSet >> setObjects: anArray [
 
-	objects := WeakArray withAll: anArray.
+	objects := HeapMirror weakCopyOf: anArray.
 	heads := WordArray new: (objects size max: 1).
 	links := WordArray new: objects size.
 	1 to: objects size do: [ :index |

@@ -101,7 +101,7 @@ HeapKnownLeaks >> reportGrowthSince: aSnapshot title: aString [
 		lf.
 	(classes first: (classes size min: 20)) do: [ :each |
 			stream
-				<< each printString;
+				print: each;
 				lf ].
 	stream lf
 ]

@@ -17,6 +17,8 @@ An action that is done ten times shows what grows ten times, and the noise of th
 I know an object again by its identity when both snapshots are of this image. In files, and for objects that died since, I compare the class, the size and the identity hash. The VM gives the same hash to several objects, so a few new objects can then be taken for old ones that are gone.
 
 `matches at: node` is the number that a node of the new snapshot had in the old one, or 0.
+
+New links of a list hang on old links, and new nodes of a tree on old nodes. There the holder is what holds the whole list or tree. `wholes` has it for each old link that I looked at, because a list can be very long.
 "
 Class {
 	#name : 'HeapGrowth',
@@ -26,7 +28,8 @@ Class {
 		'after',
 		'matches',
 		'gone',
-		'times'
+		'times',
+		'wholes'
 	],
 	#category : 'Heap-Growth',
 	#package : 'Heap',
@@ -145,11 +148,23 @@ HeapGrowth >> goneObjects [
 	^ found asArray
 ]
 
+{ #category : 'private' }
+HeapGrowth >> holderOf: node [
+	"The inner array of a collection stands for the collection."
+
+	| holder |
+	holder := after dominators dominatorOf: node.
+	^ (holder ~= after graph root and: [ self isStorage: holder ])
+		  ifTrue: [ after dominators dominatorOf: holder ]
+		  ifFalse: [ holder ]
+]
+
 { #category : 'initialization' }
 HeapGrowth >> initialize [
 
 	super initialize.
-	times := 1
+	times := 1.
+	wholes := Dictionary new
 ]
 
 { #category : 'testing' }
@@ -161,6 +176,17 @@ HeapGrowth >> is: node insideWith: difference [
 	(holder = after graph root or: [ self isNew: holder ]) ifTrue: [ ^ false ].
 	old := matches at: holder.
 	^ difference * 10 > ((after dominators retainedSizeOf: holder) - (before dominators retainedSizeOf: old) * 9)
+]
+
+{ #category : 'testing' }
+HeapGrowth >> isLinked: node [
+	"Tell whether an object of the same class holds this one in a variable with a name, as the links of a list and the nodes of a tree do. An array in an array is something else."
+
+	| holder class |
+	holder := after dominators dominatorOf: node.
+	holder = after graph root ifTrue: [ ^ false ].
+	class := after classOf: node.
+	^ class fixedSize > 0 and: [ class == (after classOf: holder) ]
 ]
 
 { #category : 'testing' }
@@ -236,13 +262,13 @@ HeapGrowth >> numberOfNewBehind: node [
 
 { #category : 'private' }
 HeapGrowth >> oldHolderOf: node [
-	"Answer the holder of a new node when it is old, and 0 when it is new too. The inner array of a collection stands for the collection."
+	"Answer the holder of a new node when it is old, and 0 when it is new too. When it is a link of a list, answer what holds the list."
 
 	| holder |
-	holder := after dominators dominatorOf: node.
-	(holder ~= after graph root and: [ self isStorage: holder ]) ifTrue: [ holder := after dominators dominatorOf: holder ].
-	^ (self isNew: holder)
-		  ifTrue: [ 0 ]
+	holder := self holderOf: node.
+	(self isNew: holder) ifTrue: [ ^ 0 ].
+	^ (self isLinked: node)
+		  ifTrue: [ self wholeOf: holder ]
 		  ifFalse: [ holder ]
 ]
 
@@ -285,4 +311,32 @@ HeapGrowth >> times: anInteger [
 	"Say how many times the action was done between the snapshots."
 
 	times := anInteger
+]
+
+{ #category : 'private' }
+HeapGrowth >> wholeAt: link [
+	"Answer what holds the list when this is its first link, or when it is known already, and 0 otherwise. When several objects hold the list, or a new one does, the first link stands for it."
+
+	^ wholes at: link ifAbsent: [
+			  | holder |
+			  holder := self holderOf: link.
+			  (holder = after graph root or: [ self isNew: holder ])
+				  ifTrue: [ link ]
+				  ifFalse: [
+						  (self isLinked: link)
+							  ifTrue: [ 0 ]
+							  ifFalse: [ holder ] ] ]
+]
+
+{ #category : 'private' }
+HeapGrowth >> wholeOf: link [
+	"Answer what holds the whole list, or the whole tree, that this old link is in."
+
+	| links whole |
+	links := OrderedCollection with: link.
+	[
+		whole := self wholeAt: links last.
+		whole = 0 ] whileTrue: [ links add: (self holderOf: links last) ].
+	links do: [ :each | wholes at: each put: whole ].
+	^ whole
 ]

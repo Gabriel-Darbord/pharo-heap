@@ -3,7 +3,9 @@ I say that an old object, the `holder`, now holds new objects of one class. `byt
 
 	(HeapSnapshot take growthSince: before) byHolder first objects first whyAlive
 
-`objects` are the ones that the holder holds directly, and `count` is their number. `behind` counts the new objects of the same class that these hold in their turn. In a linked list the holder holds one link, and all others are behind it. `total` is the sum.
+`objects` are the ones that no other new object holds, and `count` is their number. `behind` counts the new objects of the same class that these hold in their turn. In a linked list one new link holds the next one, so nearly all are behind the first. `total` is the sum.
+
+The holder of a new link is what holds the whole list, and not the old link before it. The same is true for the nodes of a tree.
 
 The holder is the object of all roots when several old objects lead to the new ones: ask one of the new objects for `allWays` then.
 "

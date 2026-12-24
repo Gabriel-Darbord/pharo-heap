@@ -179,7 +179,7 @@ HeapNoFalseAlarmTest >> testThereAreAHundredActions [
 
 { #category : 'actions' }
 HeapNoFalseAlarmTest >> windowActions [
-	"The cursor of a text blinks, and its alarm keeps the closed window for a second."
+	"The cursor of a text blinks, and its alarm keeps the closed window for a second. In Pharo 13 and 14 the theme keeps the last morph that was drawn with the keyboard focus, and its whole window: that is a leak of Pharo. So `windowWith:` cleans the theme."
 
 	^ {
 		  [ self windowWith: [ :presenter | presenter newLabel label: 'text' ] ].
@@ -189,7 +189,7 @@ HeapNoFalseAlarmTest >> windowActions [
 
 { #category : 'actions' }
 HeapNoFalseAlarmTest >> windowWith: aBlock [
-	"Open and close a window with the presenter that the block makes, and answer the window."
+	"Open, draw and close a window with the presenter that the block makes, and answer the window. I draw it myself, because the process of the windows draws it only when it has its turn before the window is closed."
 
 	| presenter window |
 	presenter := SpPresenter new.
@@ -197,6 +197,8 @@ HeapNoFalseAlarmTest >> windowWith: aBlock [
 			 add: (aBlock value: presenter);
 			 yourself).
 	window := presenter open.
+	window adapter widget imageForm.
 	window close.
+	UITheme cleanUp.
 	^ window
 ]

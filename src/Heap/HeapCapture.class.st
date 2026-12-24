@@ -23,9 +23,7 @@ Class {
 		'classTable',
 		'literalMethod',
 		'literalArguments',
-		'strings',
 		'ownContexts',
-		'hashes',
 		'ignored',
 		'behaviorKinds',
 		'firstIndexes',
@@ -58,12 +56,9 @@ HeapCapture >> capture [
 	memory require: self bytesForObjects during: [ objects := SystemNavigation default allObjectsOrNil ].
 	objects ifNil: [ ^ memory signalNeeded: self bytesForObjects available: nil ].
 	memory require: objects size * 24 during: [
+			self prepareFor: objects size.
 			self fillTable.
-			self countPointers.
-			self collectGlobalClasses.
-			self countEphemeronValues.
-			self collectRoots.
-			self computeOffsets ].
+			self count ].
 	self makeEdges.
 	self writePointers.
 	self leaveMyselfOut.
@@ -118,7 +113,6 @@ HeapCapture >> countEphemeronValues [
 HeapCapture >> countPointers [
 	"The pointer to the class counts as one."
 
-	self prepareFor: objects size.
 	1 to: objects size do: [ :node |
 			| object class description |
 			object := objects at: node.
@@ -199,7 +193,6 @@ HeapCapture >> fillTable [
 	mask := (objects size asLargerPowerOfTwo min: 1 << 22) - 1.
 	heads := WordArray new: mask + 1.
 	links := WordArray new: objects size.
-	hashes := WordArray new: objects size.
 	1 to: objects size do: [ :node |
 			| object hash bucket |
 			object := objects at: node.
@@ -244,7 +237,6 @@ HeapCapture >> initialize [
 	unfinishedClasses := OrderedCollection new.
 	unfinishedDescriptions := Dictionary new.
 	firstIndexes := Dictionary new.
-	strings := Dictionary new.
 	ignored := #(  ).
 	literalMethod := HeapMirror >> #literalAt:.
 	literalArguments := Array new: 1
@@ -381,14 +373,7 @@ HeapCapture >> variableNamesIn: aLayout size: size [
 HeapCapture >> weakenObjects [
 	"Keep what is needed to find an object again, and nothing that keeps it alive."
 
-	| weak |
-	memory require: objects size * 8 during: [ weak := WeakArray new: objects size ].
-	weak
-		replaceFrom: 1
-		to: objects size
-		with: objects
-		startingAt: 1.
-	objects := weak.
+	memory require: objects size * 8 during: [ objects := HeapMirror weakCopyOf: objects ].
 	heads := links := caller := callerContext := ignored := nil
 ]
 

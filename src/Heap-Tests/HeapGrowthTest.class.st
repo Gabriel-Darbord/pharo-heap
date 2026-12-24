@@ -46,6 +46,18 @@ HeapGrowthTest >> testActionThatLeavesOneMore [
 ]
 
 { #category : 'tests' }
+HeapGrowthTest >> testArrayInArrayIsTheHolder [
+	"An array in another one is no link: the inner one is what grows."
+
+	| growth inner |
+	inner := Array new: 11.
+	HeapSampleNode kept: (Array with: inner).
+	inner := nil.
+	growth := HeapGrowth of: [ HeapSampleNode kept first at: (HeapSampleNode kept first indexOf: nil) put: (Array new: 3) ] times: 10.
+	self assert: (growth repeated anySatisfy: [ :each | each holder object == HeapSampleNode kept first and: [ each count = 10 ] ])
+]
+
+{ #category : 'tests' }
 HeapGrowthTest >> testHarmlessActionIsNotRepeated [
 
 	| growth |
@@ -80,7 +92,7 @@ HeapGrowthTest >> testLinkedListGrows [
 	| growth found |
 	HeapSampleNode kept: (Array new: 1).
 	growth := HeapGrowth
-		          of: [ HeapSampleNode kept at: 1 put: (HeapSampleNode first: (HeapSampleNode kept at: 1) second: nil) ]
+		          of: [ HeapSampleNode kept at: 1 put: (HeapSampleNode first: HeapSampleNode kept first second: nil) ]
 		          times: 10.
 	found := growth repeated detect: [ :each | each className = 'HeapSampleNode' ].
 	self assert: found count equals: 1.
@@ -88,6 +100,30 @@ HeapGrowthTest >> testLinkedListGrows [
 	self assert: found total equals: 10.
 	self assert: found holder object identicalTo: HeapSampleNode kept.
 	self assert: found printString equals: 'an Array holds 1 new HeapSampleNode with 9 more behind (264 bytes)'
+]
+
+{ #category : 'tests' }
+HeapGrowthTest >> testListGrowsAtItsBeginning [
+
+	| growth found |
+	HeapSampleNode kept: LinkedList new.
+	growth := HeapGrowth of: [ HeapSampleNode kept addFirst: Link new ] times: 10.
+	found := growth repeated detect: [ :each | each className = 'Link' ].
+	self assert: found total equals: 10.
+	self assert: found holder object identicalTo: HeapSampleNode kept
+]
+
+{ #category : 'tests' }
+HeapGrowthTest >> testListGrowsAtItsEnd [
+	"The list points to its last link, and the old last link to the nine others. All ten belong to the list."
+
+	| growth found |
+	HeapSampleNode kept: LinkedList new.
+	growth := HeapGrowth of: [ HeapSampleNode kept addLast: Link new ] times: 10.
+	found := growth repeated detect: [ :each | each className = 'Link' ].
+	self assert: found total equals: 10.
+	self assert: found holder object identicalTo: HeapSampleNode kept.
+	self assert: (growth byHolder count: [ :each | each className = 'Link' ]) equals: 1
 ]
 
 { #category : 'tests' }
@@ -106,4 +142,35 @@ HeapGrowthTest >> testNewAndGone [
 	self assert: (growth newObjects anySatisfy: [ :each | each object == new ]).
 	self assert: (growth goneObjects count: [ :each | each className = 'HeapSampleNode' ]) equals: 1.
 	self assertEmpty: (growth byClass select: [ :each | each className = 'HeapSampleNode' ])
+]
+
+{ #category : 'tests' }
+HeapGrowthTest >> testTreeGrows [
+	"The old tree has 16 leaves. Each new node goes below another one."
+
+	| growth found path |
+	HeapSampleNode kept: (Array with: (self treeWithDepth: 5)).
+	path := 0.
+	growth := HeapGrowth
+		          of: [
+				          | leaf |
+				          leaf := HeapSampleNode kept first.
+				          1 to: 4 do: [ :bit |
+						          leaf := (path bitAt: bit) = 0
+							                  ifTrue: [ leaf first ]
+							                  ifFalse: [ leaf second ] ].
+				          leaf first: HeapSampleNode new.
+				          path := path + 1 ]
+		          times: 10.
+	found := growth repeated detect: [ :each | each className = 'HeapSampleNode' ].
+	self assert: found count equals: 10.
+	self assert: found holder object identicalTo: HeapSampleNode kept
+]
+
+{ #category : 'examples' }
+HeapGrowthTest >> treeWithDepth: anInteger [
+
+	^ anInteger = 1
+		  ifTrue: [ HeapSampleNode new ]
+		  ifFalse: [ HeapSampleNode first: (self treeWithDepth: anInteger - 1) second: (self treeWithDepth: anInteger - 1) ]
 ]

@@ -127,7 +127,7 @@ HeapReleaseCheck >> watchInstancesOf: aClass madeBy: aBlock [
 	| old |
 	old := HeapObjectSet on: aClass allInstances.
 	aBlock value.
-	watched := WeakArray withAll: (aClass allInstances reject: [ :each | old includes: each ])
+	watched := HeapMirror weakCopyOf: (aClass allInstances reject: [ :each | old includes: each ])
 ]
 
 { #category : 'watching' }

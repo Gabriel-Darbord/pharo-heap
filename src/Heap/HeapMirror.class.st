@@ -118,6 +118,16 @@ HeapMirror class >> slotOf: anObject at: anInteger [
 	^ self primitiveFailed
 ]
 
+{ #category : 'accessing' }
+HeapMirror class >> weakCopyOf: anArray [
+	"Answer a WeakArray with the same elements. WeakArray class>>#withAll: does it with one call of the VM, but the time of that call grows with the square of the number of ephemerons: 100,000 of them take 8 seconds."
+
+	| copy |
+	copy := WeakArray new: anArray size.
+	1 to: anArray size do: [ :index | copy at: index put: (anArray at: index) ].
+	^ copy
+]
+
 { #category : 'primitives' }
 HeapMirror >> literalAt: anInteger [
 

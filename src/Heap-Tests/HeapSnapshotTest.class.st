@@ -98,6 +98,22 @@ HeapSnapshotTest >> testLargest [
 	largest do: [ :each | self deny: (heap isInside: each node) ]
 ]
 
+{ #category : 'tests' }
+HeapSnapshotTest >> testManyEphemeronsAreFast [
+	"The time once grew with the square of their number: 100,000 of them took eight times as long as none."
+
+	| keys dictionary without with |
+	keys := (1 to: 100000) collect: [ :index | Object new ].
+	dictionary := IdentityDictionary new.
+	keys do: [ :key | dictionary at: key put: 1 ].
+	without := [ HeapSnapshot take ] timeToRun.
+	dictionary := WeakKeyDictionary new.
+	keys do: [ :key | dictionary at: key put: 1 ].
+	with := [ HeapSnapshot take ] timeToRun.
+	self assert: dictionary size equals: 100000.
+	self assert: with < (without * 4)
+]
+
 { #category : 'tests - looking changes nothing' }
 HeapSnapshotTest >> testNewClassKeepsItsIndex [
 	"The hash of a class is its index in the class table. With any other hash, its first instance would have a wrong class."

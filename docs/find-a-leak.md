@@ -21,12 +21,15 @@ this:
 an OrderedCollection holds 10 new MyWindow (12,480 bytes)
 ```
 
-In a linked list, each new object holds the next one. Then the line counts those
-behind the first one:
+In a linked list, each new link holds the next one. Then the line also counts
+those behind. For a `LinkedList` that got ten links at its end:
 
 ```
-an Array holds 1 new Array with 9 more behind (528 bytes)
+a LinkedList holds 2 new Link with 8 more behind (160 bytes)
 ```
+
+The first new link hangs on an old one. The line does not name the old link, but
+the object that holds the whole list. It is the same for the nodes of a tree.
 
 The action is done once before the first snapshot, so what it makes only the
 first time does not count. Before each snapshot, `of:times:` waits one and a half

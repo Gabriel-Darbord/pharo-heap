@@ -157,10 +157,12 @@ HeapSizeCheck >> run: aNumber [
 
 { #category : 'running' }
 HeapSizeCheck >> run: aNumber atLeast: bytes [
-	"Choose among the objects that hold this much. Most objects of an image are small. No other process runs from the snapshot to the measure, because it could give an object more to hold."
+	"Choose among the objects that hold this much. Most objects of an image are small. No other process runs from the snapshot to the measure, because it could give an object more to hold.
+	An image that starts can have ephemerons that wait for the process that finalizes. This process has a higher priority than mine, so it does its work during the first garbage collection."
 
 	random := Random seed: aNumber.
 	least := bytes.
+	Smalltalk garbageCollect.
 	self runAlone: [
 			heap := HeapSnapshot take.
 			heap dominators.
